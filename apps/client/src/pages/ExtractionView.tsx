@@ -3,11 +3,20 @@ import type { DocumentExtractionResponse } from '@kou/shared';
 import { api } from '../services/api';
 const statuses = { EXTRACTED: 'Alanlar okundu', PARTIAL: 'Kısmi okuma — manuel inceleme gerekli', EXTRACTION_UNAVAILABLE: 'Otomatik okuma kullanılamıyor', FAILED: 'Otomatik okuma tamamlanamadı' };
 const fields = { EXTRACTED: 'Okundu', MISSING: 'Belgede bulunamadı / boş', AMBIGUOUS: 'Belirsiz / çelişen değerler', INVALID: 'Geçersiz alan değeri', LOW_CONFIDENCE: 'Düşük OCR güveni — manuel inceleme gerekli' };
+const visualLabels: Record<string, string> = {
+  employerSignature: 'İşveren imzası ve kaşe alanı',
+  studentApprovalEmpty: 'Öğrenci onay alanı',
+  advisorApprovalEmpty: 'Danışman onay alanı',
+};
 export function ExtractionResultView({ result, labels = {} }: { result: DocumentExtractionResponse; labels?: Record<string, string> }) {
-  return <div><p className="mt-3 font-medium text-primary">{statuses[result.status]}</p><p className="mt-2 text-xs leading-6 text-slate-500">Otomatik okuma eşleşme veya onay anlamına gelmez. {result.templateVerified ? '' : 'Gerçek Ek-16 şablonuyla alan haritası doğrulanmadı.'} Okunamayan alanlar tahmin edilmez.</p>
-    <p className="mt-2 text-sm text-amber-800">İmza, kaşe ve onay alanlarının boşluğu manuel incelenmelidir. El yazısı otomatik doğrulanmış sayılmaz.</p>
-    {result.recognitionMethod&&<p className="mt-2 text-xs text-slate-500">Okuma yöntemi: {result.recognitionMethod==='OCR'?'Yerel OCR':result.recognitionMethod==='MIXED'?'Metin katmanı + yerel OCR':'Metin katmanı'}. OCR güven puanı doğruluk garantisi değildir.</p>}
-    {result.manualReviewFields&&<ul className="mt-2 text-xs text-slate-500">{result.manualReviewFields.map(field=><li key={field.fieldName}>{field.reason}</li>)}</ul>}
+  const visualFields = result.manualReviewFields?.filter(field => field.fieldName !== 'employerStamp') ?? [];
+  const ocr = result.handwritingEngine ? 'El yazısı destekli OCR' : 'Yerel OCR';
+  return <div><p className="mt-3 font-medium text-primary">{statuses[result.status]}</p>
+    {result.recognitionMethod&&<p className="mt-2 text-xs text-slate-500">Okuma yöntemi · {result.recognitionMethod==='OCR'?ocr:result.recognitionMethod==='MIXED'?'Metin katmanı + '+ocr:'Metin katmanı'}</p>}
+    {visualFields.length > 0 && <ul className="mt-4 space-y-1 text-sm text-slate-700">
+      {visualFields.map(field => <li key={field.fieldName}>{visualLabels[field.fieldName] ?? field.fieldName} · {field.observed === 'EMPTY' ? 'Boş' : field.observed === 'CONTENT_PRESENT' ? 'İz veya içerik bulundu' : 'Boşluk belirlenemedi'}</li>)}
+    </ul>}
+    <p className="mt-2 text-xs text-slate-500">İmza, kaşe ve onay alanlarını orijinal belge üzerinden kontrol edin.</p>
     {result.extractionErrors.length > 0 && <ul className="mt-3 space-y-1 text-xs text-slate-500">{result.extractionErrors.map((error, index) => <li key={index}>{error}</li>)}</ul>}
     <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr>{['Alan', 'Belgeden okunan', 'Durum', 'Güven', 'Kaynak'].map(label => <th key={label} className="border-b px-3 py-3 text-xs text-slate-500">{label}</th>)}</tr></thead><tbody>{result.extractedFields.map(field => <tr key={field.fieldName}><td className="border-b px-3 py-3">{labels[field.fieldName] ?? field.fieldName}</td><td className="max-w-xs break-words border-b px-3 py-3">{field.fieldName === 'identityNumber' && field.rawValue ? '•••••••' + field.rawValue.slice(-4) : field.rawValue || '—'}</td><td className="border-b px-3 py-3 text-xs">{fields[field.extractionStatus]}</td><td className="border-b px-3 py-3 text-xs">{field.confidence!=null&&Number.isFinite(field.confidence)?field.confidence.toFixed(1)+' / 100':'Ölçülmedi'}</td><td className="border-b px-3 py-3 text-xs text-slate-500">{field.sourceLocation?.kind === 'DOCX_CELL' ? `Tablo ${field.sourceLocation.table}, satır ${field.sourceLocation.row}, hücre ${field.sourceLocation.column}` : field.sourceLocation?.page ? `Sayfa ${field.sourceLocation.page}` : field.sourceLocation?.paragraph ? `Paragraf ${field.sourceLocation.paragraph}` : '—'}</td></tr>)}</tbody></table></div>
     {result.rawText && <details className="mt-4 text-sm"><summary className="cursor-pointer text-teal">Ham belge metnini incele</summary><pre className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-4 text-xs">{result.rawText}</pre></details>}

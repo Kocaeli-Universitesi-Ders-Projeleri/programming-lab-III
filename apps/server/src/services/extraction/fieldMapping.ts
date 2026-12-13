@@ -12,7 +12,7 @@ const definitions: { key: string; group: Group; labels: string[] }[] = [
   { key: 'department', group: 'student', labels: ['Bölüm', 'Bölümü'] },
   { key: 'birthDate', group: 'student', labels: ['Doğum tarihi'] },
   { key: 'academicYear', group: 'student', labels: ['Öğretim yılı'] },
-  { key: 'previousInternshipDays', group: 'student', labels: ['Önceden yapılan staj günü', 'Önceki staj günü'] },
+  { key: 'previousInternshipDays', group: 'student', labels: ['Önceden yapılan staj günü', 'Önceki staj günü', 'Daha önce yaptığı staj gün sayısı'] },
   { key: 'email', group: 'student', labels: ['E-posta', 'E posta', 'E-mail'] },
   { key: 'phone', group: 'student', labels: ['Telefon', 'Telefon no'] },
   { key: 'address', group: 'student', labels: ['İkametgâh adresi', 'Adres'] },
@@ -20,7 +20,7 @@ const definitions: { key: string; group: Group; labels: string[] }[] = [
   { key: 'companyName', group: 'company', labels: ['İşyeri adı'] },
   { key: 'serviceArea', group: 'company', labels: ['Hizmet alanı'] },
   { key: 'abroad', group: 'company', labels: ['Yurt dışı stajı'] },
-  { key: 'startDate', group: 'company', labels: ['Staj başlangıç tarihi', 'Başlangıç tarihi'] },
+  { key: 'startDate', group: 'company', labels: ['Staj başlangıç tarihi', 'Staj başlama tarihi', 'Başlangıç tarihi'] },
   { key: 'endDate', group: 'company', labels: ['Staj bitiş tarihi', 'Bitiş tarihi'] },
   { key: 'declaredDays', group: 'company', labels: ['Staj gün sayısı'] },
   { key: 'companyPhone', group: 'company', labels: ['İşyeri telefonu', 'Telefon', 'Telefon no'] },
@@ -31,7 +31,7 @@ const definitions: { key: string; group: Group; labels: string[] }[] = [
   { key: 'engineerCount', group: 'company', labels: ['Mühendis sayısı'] },
   { key: 'engineerDepartments', group: 'company', labels: ['Mühendislerin mezun olduğu bölümler'] },
   { key: 'paid', group: 'company', labels: ['Ücret alma durumu'] },
-  { key: 'companyAddress', group: 'company', labels: ['İşyeri adresi', 'Adres'] },
+  { key: 'companyAddress', group: 'company', labels: ['İşyeri adresi', 'Adres bilgisi', 'Adres'] },
   { key: 'employerName', group: 'employer', labels: ['Yetkili ad soyad', 'İşveren ad soyad', 'Ad soyad', 'Adı soyadı'] },
   { key: 'employerTitle', group: 'employer', labels: ['Görev/unvan', 'Görev / unvan', 'Görev', 'Unvan'] },
   { key: 'employerPhone', group: 'employer', labels: ['Yetkili telefonu', 'Telefon', 'Telefon no'] },
@@ -41,9 +41,9 @@ const labelKey = (text: string) => text.normalize('NFKC').toLocaleLowerCase('tr-
 const isEmpty = (value: string) => !value.trim() || /^[\s._…\-–—]+$/.test(value);
 function heading(text: string): Group | undefined {
   const key = labelKey(text);
-  if (/^(işveren|yetkili|işveren \/ yetkili) bilgileri$/.test(key)) return 'employer';
-  if (key === 'işyeri bilgileri') return 'company';
-  if (key === 'öğrenci bilgileri') return 'student';
+  if (/^(işveren|yetkili|işveren \/ yetkili) bilgileri$/.test(key) || key === 'işveren veya yetkilinin') return 'employer';
+  if (key === 'işyeri bilgileri' || key === 'staj yapılan yerin') return 'company';
+  if (key === 'öğrenci bilgileri' || key === 'öğrencinin') return 'student';
 }
 function fieldFor(label: string, group: Group) {
   const matches = definitions.filter(field => field.labels.some(alias => labelKey(alias) === labelKey(label)));
@@ -70,8 +70,8 @@ function normalizedValue(key: string, raw: string): string | null {
   if (['abroad', 'paid'].includes(key)) return labelKey(value) === 'evet' ? 'true' : labelKey(value) === 'hayır' ? 'false' : null;
   return value;
 }
-export function mapFields(segments: ExtractionSegment[]) {
-  segments = canonicalEk16(segments) ?? segments;
+export function mapFields(segments: ExtractionSegment[], canonical = canonicalEk16(segments)) {
+  segments = canonical?.fields ?? segments;
   // PDF lines can contain several label/value pairs in separate columns.
   // Preserve original pieces in fieldSources; never consume the next label as a value.
   segments = segments.flatMap(segment => {
@@ -82,7 +82,8 @@ export function mapFields(segments: ExtractionSegment[]) {
       const token = tokens[i]!;
       if (!isLabel(token)) continue;
       let text = token;
-      if (!token.includes(':') && tokens[i + 1] && !isLabel(tokens[i + 1]!)) text += '\t' + tokens[++i];
+      const inlineValue = token.includes(':') && token.slice(token.indexOf(':') + 1).trim();
+      if (!inlineValue && tokens[i + 1] && !isLabel(tokens[i + 1]!)) text = token.replace(/:\s*$/, '') + '\t' + tokens[++i];
       parts.push({ text, location: segment.location, ...(segment.confidence!==undefined?{confidence:segment.confidence}:{}) });
     }
     return parts.length ? parts : [segment];
@@ -115,11 +116,13 @@ export function mapFields(segments: ExtractionSegment[]) {
 export function extractionResult(extractorName: string, segments: ExtractionSegment[], errors: string[] = [], method?:DocumentExtractionResult['recognitionMethod']): DocumentExtractionResult {
   const rawText = segments.map(segment => segment.text).join('\n');
   if (rawText.length > 500000 || segments.length > 10000 || segments.some(segment => segment.text.length > 10000) || JSON.stringify(segments).length > 2000000) throw new Error('EXTRACTION_LIMIT');
-  const extractedFields = mapFields(segments), populated = extractedFields.filter(field => field.extractionStatus === 'EXTRACTED').length;
+  const canonical = canonicalEk16(segments);
+  const extractedFields = mapFields(segments, canonical), populated = extractedFields.filter(field => field.extractionStatus === 'EXTRACTED').length;
   const hasOcr=segments.some(s=>s.location.kind==='OCR_LINE');
-  return { recognitionMethod:method??(hasOcr?(segments.some(s=>s.location.kind!=='OCR_LINE')?'MIXED':'OCR'):'TEXT_LAYER'), manualReviewFields:manualVisualChecks, extractorName, extractorVersion: '1.2.0', templateVersion: canonicalEk16(segments) ? REAL_TEMPLATE_VERSION : TEMPLATE_VERSION, templateVerified: false,
+  const manualReviewFields = manualVisualChecks.map(field => ({ ...field, observed: canonical?.visualChecks[field.fieldName] }));
+  return { recognitionMethod:method??(hasOcr?(segments.some(s=>s.location.kind!=='OCR_LINE')?'MIXED':'OCR'):'TEXT_LAYER'), manualReviewFields, extractorName, extractorVersion: '1.3.0', templateVersion: canonical ? REAL_TEMPLATE_VERSION : TEMPLATE_VERSION, templateVerified: false,
     status: !rawText.trim() ? 'EXTRACTION_UNAVAILABLE' : populated === definitions.length ? 'EXTRACTED' : 'PARTIAL',
-    rawText, extractedFields, fieldSources: segments, extractionErrors: [...errors, canonicalEk16(segments) ? 'Gerçek Ek-16 tablo haritası tanındı. Doldurulmuş kurum örneğiyle son kabul ve imza/kaşe için manuel inceleme gerekir.' : 'Gerçek Ek-16 şablonuyla alan haritası doğrulanmadı.', ...(!rawText.trim() ? ['Okunabilir metin bulunamadı; alanlar manuel incelenmelidir.'] : !populated ? ['Metin okundu; güvenilir etiket/değer eşlemesi bulunamadı.'] : [])] };
+    rawText, extractedFields, fieldSources: segments, extractionErrors: [...errors, canonical ? 'Ek-16 tablo yerleşimi tanındı.' : 'Ek-16 tablo yerleşimi otomatik olarak tanınamadı.', ...(!rawText.trim() ? ['Okunabilir metin bulunamadı; alanlar manuel incelenmelidir.'] : !populated ? ['Metin okundu; güvenilir etiket/değer eşlemesi bulunamadı.'] : [])] };
 }
 export function unavailableExtraction(message: string): DocumentExtractionResult {
   const result = extractionResult('UnavailableExtractor', []);

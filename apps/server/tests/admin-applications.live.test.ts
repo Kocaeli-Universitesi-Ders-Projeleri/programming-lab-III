@@ -45,7 +45,8 @@ it.skipIf(process.env.LIVE_AUTH_TEST !== '1')('Atlas: VIZE onayı, admin complet
       expect((await request(app).post(adminPath + '/review').set('Cookie', admin).send(positiveManualChecks)).status).toBe(200);
       const report = await request(app).get(path + '/report').set('Cookie', student);
       expect(report.body.policy).toBe('VIZE'); expect(report.body.readyForApproval).toBe(true);
-      expect((await status('APPROVED')).status).toBe(200); expect((await status('COMPLETED')).status).toBe(200);
+      const approved = await status('APPROVED');
+      expect(approved.status).toBe(200); expect(approved.body.status).toBe('COMPLETED');
     };
     const initial = await request(app).get(path + '/report').set('Cookie', student);
     expect(initial.body.policy).toBe('VIZE'); expect(initial.body.readyForApproval).toBe(false);

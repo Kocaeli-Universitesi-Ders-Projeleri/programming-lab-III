@@ -4,13 +4,24 @@ import userEvent from '@testing-library/user-event';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {ApplicationGoogleForm} from './ApplicationGoogleForm';
 import {api} from '../services/api';
+import Swal from 'sweetalert2';
 vi.mock('../services/api',()=>({api:{get:vi.fn(),put:vi.fn(),post:vi.fn()}}));
 vi.mock('sonner',()=>({toast:{success:vi.fn(),error:vi.fn()}}));
+vi.mock('sweetalert2',()=>({default:{fire:vi.fn()}}));
 afterEach(()=>{cleanup();vi.clearAllMocks();});
-function show(submission:any=null,admin=false){
+function show(submission:any=null,admin=false,completed=true){
  vi.mocked(api.get).mockResolvedValue({data:{url:null,configured:false,submission}});
- render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><ApplicationGoogleForm id="synthetic" completed={true} admin={admin}/></QueryClientProvider>);
+ render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><ApplicationGoogleForm id="synthetic" completed={completed} admin={admin}/></QueryClientProvider>);
 }
+it('shows a popup when the application Form address is invalid', async () => {
+ show(null,false,false);
+ const field = await screen.findByRole('textbox',{name:'Başvuru Google Form URL'});
+ const user = userEvent.setup();
+ await user.type(field,'not-a-form');
+ await user.click(screen.getByRole('button',{name:'Başvuru adresini kaydet'}));
+ expect(Swal.fire).toHaveBeenCalledWith(expect.objectContaining({title:'Geçersiz Google Form adresi'}));
+ expect(api.put).not.toHaveBeenCalled();
+});
 it('missing service and pending delivery never appear as sent',async()=>{
  show({status:'PENDING',attempts:0});await screen.findByText('Gönderim bekliyor');
  expect(screen.queryByText('Gönderildi ve makbuz doğrulandı')).toBeNull();expect(screen.getByText(/Kurum gönderim servisi yapılandırılmadı/)).toBeTruthy();

@@ -48,3 +48,10 @@ it('rejects VIZE configuration even with completed data',async()=>{
  vi.spyOn(config,'loadValidationOptions').mockResolvedValue({...options,policy:'VIZE'});
  await expect(loadEk17Rows([selection],session)).rejects.toMatchObject({status:409});
 });
+it('test approvals use declared days when no calendar result is available and remain marked', async () => {
+ record.testApproval = true;
+ record.calculatedDays = null;
+ saved.readyForApproval = false;
+ expect(await loadEk17Rows([selection], session)).toEqual([expect.objectContaining({testApproval:true, calculatedDays:record.data.declaredDays})]);
+ expect(requireCurrentComparison).not.toHaveBeenCalled();
+});

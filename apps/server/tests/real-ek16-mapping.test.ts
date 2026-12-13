@@ -60,6 +60,7 @@ it('gerçek boş Ek-16 yapısını tanır; açıklama ve onay metinlerini öğre
   expect(result.templateVersion).toBe(REAL_TEMPLATE_VERSION);
   expect(result.extractedFields.every(f=>f.extractionStatus==='MISSING')).toBe(true);
   expect(result.templateVerified).toBe(false);
+  expect(result.manualReviewFields?.map(field => field.observed)).toEqual(['EMPTY', 'EMPTY', 'EMPTY', 'EMPTY']);
 });
 it('gerçek şablonun bellek içi dolu kopyasında üç tabloyu ve Türkçe verileri ayırır',async()=>{
   const result=await extract();

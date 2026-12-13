@@ -1,4 +1,6 @@
 import {LocalOcr,OCR_MAX_PAGES} from './localOcr.js';
+import { CloudVisionOcr } from './cloudVisionOcr.js';
+import { inspectSignatureArea, reportSignatureArea } from './signatureArea.js';
 import yauzl from 'yauzl';
 import { XMLParser } from 'fast-xml-parser';
 import type { DocumentExtractionResult, ExtractionSegment } from '@kou/shared';
@@ -10,6 +12,10 @@ export abstract class DocumentExtractor {
 }
 type Node = Record<string, unknown>;
 const children = (value: unknown): Node[] => Array.isArray(value) ? value as Node[] : [];
+function containsVisualMark(nodes: Node[]): boolean {
+  return nodes.some(node => Object.entries(node).some(([tag, value]) =>
+    ['drawing', 'pict', 'ink'].includes(tag) || containsVisualMark(children(value))));
+}
 function nodeText(nodes: Node[]): string {
   return nodes.map(node => {
     // Word content-control checkboxes carry their state in sdtPr, not visible text.
@@ -60,7 +66,7 @@ export class DocxExtractor extends DocumentExtractor {
             for (const itemCell of children(item.tr)) if (itemCell.tc) {
               const cell = children(itemCell.tc), span = Number(property(cell, 'gridSpan') ?? 1), merge = property(cell, 'vMerge');
               if (!Number.isInteger(span) || span < 1 || span > 100) throw new Error('DOCX_SPAN');
-              segments.push({ text: merge === 'continue' ? '' : nodeText(cell).trim(), location: { kind: 'DOCX_CELL', table, row, column, gridSpan: span, ...(merge ? { verticalMerge: merge } : {}) } }); column += span;
+              segments.push({ text: merge === 'continue' ? '' : nodeText(cell).trim(), location: { kind: 'DOCX_CELL', table, row, column, gridSpan: span, ...(merge ? { verticalMerge: merge } : {}), ...(containsVisualMark(cell) ? { hasVisualContent: true } : {}) } }); column += span;
             }
           }
         } else if (tag === 'p') segments.push({ text: nodeText(children(value)).trim(), location: { kind: 'PARAGRAPH', paragraph: ++paragraph } });
@@ -76,7 +82,14 @@ export class PdfExtractor extends DocumentExtractor {
     const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
     const task = getDocument({ data: Uint8Array.from(bytes), disableFontFace: true, useSystemFonts: false, useWorkerFetch: false, useWasm: false, stopAtErrors: true, verbosity: 0, maxImageSize: 16000000 });
     const segments: ExtractionSegment[] = [], errors:string[]=[];
-    const ocr=new LocalOcr();let ocrPages=0;
+    const ocr=new LocalOcr(), vision=new CloudVisionOcr();
+    let ocrPages=0, visionPages=0, usedVision=false;
+    const signatureAreas: ('EMPTY' | 'CONTENT_PRESENT')[] = [];
+    const addRasterPage = async (image: Buffer, recognized: ExtractionSegment[]) => {
+      segments.push(...recognized);
+      const signature = await inspectSignatureArea(image, recognized).catch(() => undefined);
+      if (signature) signatureAreas.push(signature);
+    };
     try {
       const pdf = await task.promise;
       if (pdf.numPages > 30) throw new Error('PDF_PAGE_LIMIT');
@@ -84,17 +97,40 @@ export class PdfExtractor extends DocumentExtractor {
         const page = await pdf.getPage(pageNo), content = await page.getTextContent();
         const items = content.items.filter((item): item is import('pdfjs-dist/types/src/display/api.js').TextItem => 'str' in item).filter(item => item.str.trim());
         if (items.length > 10000) throw new Error('PDF_TEXT_LIMIT');
+        let rendered: Buffer | undefined;
+        const render = async () => {
+          if (rendered) return rendered;
+          const viewport=page.getViewport({scale:2});
+          if(viewport.width*viewport.height>12000000)throw new Error('OCR_PIXEL_LIMIT');
+          const {createCanvas}=await import('@napi-rs/canvas');
+          const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height));
+          await page.render({canvas:canvas as any,canvasContext:canvas.getContext('2d') as any,viewport}).promise;
+          rendered=canvas.toBuffer('image/png');
+          return rendered;
+        };
+        if (vision.configured && visionPages < OCR_MAX_PAGES) {
+          visionPages++;
+          try {
+            const image = await render();
+            const recognized = await vision.recognize(image, pageNo);
+            if (recognized.length) {
+              await addRasterPage(image, recognized);
+              usedVision = true;
+              page.cleanup();
+              continue;
+            }
+          } catch {
+            errors.push('Sayfa '+pageNo+': El yazısı servisi yanıt vermedi; yerleşik okuyucu kullanıldı.');
+          }
+        }
         if(!items.length){
           if(ocrPages>=OCR_MAX_PAGES){errors.push('Sayfa '+pageNo+': OCR sayfa sınırı nedeniyle manuel inceleme gerekli.');page.cleanup();continue;}
           ocrPages++;
-          try{
-            const viewport=page.getViewport({scale:2});
-            if(viewport.width*viewport.height>12000000)throw new Error('OCR_PIXEL_LIMIT');
-            const {createCanvas}=await import('@napi-rs/canvas');
-            const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height));
-            await page.render({canvas:canvas as any,canvasContext:canvas.getContext('2d') as any,viewport}).promise;
-            segments.push(...await ocr.recognize(canvas.toBuffer('image/png'),pageNo));
-          }catch{errors.push('Sayfa '+pageNo+': OCR tamamlanamadı; manuel inceleme gerekli.');}
+          try {
+            const image = await render();
+            await addRasterPage(image, await ocr.recognize(image, pageNo));
+          }
+          catch { errors.push('Sayfa '+pageNo+': OCR tamamlanamadı; manuel inceleme gerekli.'); }
           page.cleanup();continue;
         }
         items.sort((a, b) => Math.abs(a.transform[5] - b.transform[5]) > 2 ? b.transform[5] - a.transform[5] : a.transform[4] - b.transform[4]);
@@ -103,8 +139,11 @@ export class PdfExtractor extends DocumentExtractor {
         for (const item of items) { if (line.length && Math.abs(line[0]!.transform[5] - item.transform[5]) > 2) flush(); line.push(item); } flush();
         page.cleanup();
       }
-      const result=extractionResult('PdfExtractor', segments,errors,ocrPages?(segments.some(s=>s.location.kind==='PDF_LINE')?'MIXED':'OCR'):'TEXT_LAYER');
-      if(ocrPages)result.extractionErrors.push('OCR yalnız basılı metin yardımcısıdır; el yazısı, imza ve kaşe manuel incelenmelidir.');
+      const result=extractionResult('PdfExtractor', segments,errors,ocrPages||usedVision?(segments.some(s=>s.location.kind==='PDF_LINE')?'MIXED':'OCR'):'TEXT_LAYER');
+      if (signatureAreas.length === 1) reportSignatureArea(result, signatureAreas[0]);
+      if(usedVision)result.handwritingEngine='GOOGLE_CLOUD_VISION';
+      if(ocrPages)result.extractionErrors.push('Yerel OCR kullanılan sayfalarda el yazısını belge üzerinden kontrol edin.');
+      if(vision.configured&&visionPages<pdf.numPages)result.extractionErrors.push('El yazısı analizi ilk üç sayfayla sınırlıdır.');
       if(errors.length&&result.status==='EXTRACTED')result.status='PARTIAL';
       return result;
     } finally { await ocr.close();await task.destroy(); }
@@ -123,8 +162,25 @@ export class DocExtractor extends DocumentExtractor {
 export class ImageOcrExtractor extends DocumentExtractor {
   supports(mime: string) { return ['image/jpeg', 'image/png'].includes(mime); }
   async extract(bytes: Buffer) {
-    const ocr=new LocalOcr();
-    try{return extractionResult('ImageOcrExtractor',await ocr.recognize(bytes),['OCR yalnız basılı metin yardımcısıdır; el yazısı, imza ve kaşe manuel incelenmelidir.'],'OCR');}
+    const ocr=new LocalOcr(), vision=new CloudVisionOcr(), errors: string[] = [];
+    const resultFor = async (segments: ExtractionSegment[], handwriting = false) => {
+      const result = extractionResult('ImageOcrExtractor', segments, errors, 'OCR');
+      if (handwriting) result.handwritingEngine = 'GOOGLE_CLOUD_VISION';
+      reportSignatureArea(result, await inspectSignatureArea(bytes, segments).catch(() => undefined));
+      return result;
+    };
+    try {
+      if (vision.configured) {
+        try {
+          const segments = await vision.recognize(bytes, 1);
+          if (segments.length) return await resultFor(segments, true);
+        } catch {
+          errors.push('El yazısı servisi yanıt vermedi; yerel OCR kullanıldı.');
+        }
+      }
+      errors.push('Yerel OCR ile okunan el yazısını belge üzerinden kontrol edin.');
+      return await resultFor(await ocr.recognize(bytes));
+    }
     finally{await ocr.close();}
   }
 }

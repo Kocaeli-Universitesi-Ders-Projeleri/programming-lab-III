@@ -22,7 +22,8 @@ ek17Routes.post('/admin/ek17',authenticate,authorize('ROLE_ADMIN'),adminWriteLim
   try{template=await readFile(fileURLToPath(new URL('../../../../ek-17.xlsx',import.meta.url)));}catch{throw new HttpError(503,'Orijinal Ek-17 şablonu okunamadı.');}
   const files=await buildEk17Files(template,rows),output=await packageEk17(files);
   let name:string;
-  try{name=await saveEk17Output(output.bytes,output.extension);}catch{throw new HttpError(503,'Ek-17 güvenli çıktı dizinine kaydedilemedi.');}
+  const includesTest = rows.some(row => row.testApproval);
+  try{name=await saveEk17Output(output.bytes,output.extension,includesTest);}catch{throw new HttpError(503,'Ek-17 güvenli çıktı dizinine kaydedilemedi.');}
   await AuditLog.create({user:req.authUser!.id,event:'EK17_EXPORTED',details:{applications:rows.map(r=>r.id),fileCount:files.length,output:name},ip:req.ip});
   res.setHeader('Cache-Control','no-store');res.attachment(name);res.type(output.mime);res.send(output.bytes);
 }));

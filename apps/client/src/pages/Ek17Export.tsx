@@ -2,7 +2,7 @@ import {useState,type FormEvent} from 'react';
 import {toast} from 'sonner';
 import {api} from '../services/api';
 import {Button} from '../components/ui/button';
-export interface Ek17Candidate {_id:string;version:number;data:{name:string}}
+export interface Ek17Candidate {_id:string;version:number;data:{name:string};testApproval?:boolean}
 const normalize=(s:string)=>s.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('tr-TR');
 export function Ek17Export({applications,onClear}:{applications:Ek17Candidate[];onClear?:()=>void}){
   const [names,setNames]=useState<Record<string,{givenName:string;familyName:string}>>({});
@@ -16,7 +16,9 @@ export function Ek17Export({applications,onClear}:{applications:Ek17Candidate[];
       const response=await api.post('/admin/ek17',{applications:applications.map(a=>({id:a._id,version:a.version,...names[a._id]}))},{responseType:'blob',timeout:120000});
       const mime=String(response.headers?.['content-type']??'');
       const url=URL.createObjectURL(new Blob([response.data],{type:mime}));
-      const anchor=document.createElement('a');anchor.href=url;anchor.download=mime.includes('zip')?'ek17-toplu.zip':'ek17.xlsx';document.body.appendChild(anchor);
+      const anchor=document.createElement('a');anchor.href=url;
+      const prefix=applications.some(a=>a.testApproval)?'ek17-test':'ek17';
+      anchor.download=prefix+(mime.includes('zip')?'-toplu.zip':'.xlsx');document.body.appendChild(anchor);
       try{anchor.click();}finally{anchor.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
       toast.success('Ek-17 çıktısı oluşturuldu; indirme başlatıldı.');
     }catch(error){

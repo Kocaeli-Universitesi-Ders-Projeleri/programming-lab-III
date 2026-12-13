@@ -10,12 +10,21 @@ import {HttpError} from '../utils/httpError.js';
 export interface Ek17Selection {id:string;version:number;givenName:string;familyName:string}
 export async function loadEk17Rows(selections:Ek17Selection[],session:ClientSession):Promise<Ek17Row[]> {
   const options=await loadValidationOptions();
-  if(options.policy!=='FINAL')throw new HttpError(409,'Ek-17 yalnız FINAL doğrulaması ile üretilebilir.');
   const rows:Ek17Row[]=[];
   for(const selected of selections){
     const record=await Application.findOne({_id:selected.id,deletedAt:null}).session(session).lean();
     if(!record)throw new HttpError(404,'Seçilen başvurulardan biri bulunamadı.');
     if(record.status!=='COMPLETED'||record.version!==selected.version)throw new HttpError(409,'Seçilen başvuru tamamlanmamış veya sürümü değişmiş. Listeyi yenileyin.');
+    if (!record.testApproval && options.policy !== 'FINAL') throw new HttpError(409, 'Ek-17 yalnız FINAL doğrulaması ile üretilebilir.');
+    if (record.testApproval) {
+      const parsed = applicationSchema.safeParse(record.data);
+      if (!parsed.success) throw new HttpError(409, 'Test başvurusunun Ek-17 için zorunlu form bilgileri eksik veya geçersiz.');
+      const calculatedDays = record.calculatedDays && record.calculatedDays > 0 ? record.calculatedDays : parsed.data.declaredDays;
+      const row = { id: selected.id, data: parsed.data, calculatedDays, givenName: selected.givenName, familyName: selected.familyName, testApproval: true };
+      verifyEk17Row(row);
+      rows.push(row);
+      continue;
+    }
     const saved=await ValidationReport.findOne({application:record._id}).session(session).lean();
     if(isReportPolicyStale(saved,options)||!saved?.readyForApproval)throw new HttpError(409,'Seçilen başvurunun FINAL raporu güncel ve onaya hazır olmalıdır.');
     const parsed=applicationSchema.safeParse(record.data);

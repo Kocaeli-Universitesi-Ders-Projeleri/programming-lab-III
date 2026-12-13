@@ -10,7 +10,7 @@ export async function applicationListSummaries(items:any[]){
  return items.map(a=>{
   const job=jobMap.get(String(a._id)),extraction=ocrMap.get(String(a.document?._id));
   const aligned=extraction&&extraction.documentVersion===(a.documentVersion??1);
-  return {...a,googleForm:{status:job?.status??'NOT_CREATED',sourceChanged:Boolean(job&&job.sourceVersion!==(a.formVersion??1))},
+  return {...a,googleForm:{status:a.testApproval?'SKIPPED_TEST':job?.status??'NOT_CREATED',sourceChanged:Boolean(job&&job.sourceVersion!==(a.formVersion??1))},
    ocr:aligned?{status:extraction.status,lowConfidence:extraction.extractedFields.filter(f=>f.extractionStatus==='LOW_CONFIDENCE').length}:null};
  });
 }

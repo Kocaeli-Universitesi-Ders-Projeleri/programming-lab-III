@@ -34,6 +34,8 @@ Worker apps/server/src/index.ts içinden başlar; 15 saniyede bir tek iş alır.
 
 COMPLETED geçişi ile gönderim işi aynı MongoDB transaction'ına yazılır. Dış servis çağrısı transaction dışında yapılır. Uygulama başına tekil kayıt ve sabit requestId kullanılır. Worker iki dakikalık lease ile işi atomik alır; sonuç aynı leaseToken ile yazılır. Script bir kilit altında önce saklı makbuzu, sonra Form'un gerçek yanıtlarındaki teknik kimliği kontrol eder. Google gönderimi gerçekleşip yanıt veya makbuz yazımı kesilirse tekrar deneme önceki yanıtın makbuzunu geri alır.
 
+Test onayıyla tamamlanan başvurular Google Form gönderim kuyruğuna alınmaz. Gerçek gönderimi sınamak için ayrı bir test Form'u ve normal doğrulamadan geçen sentetik başvuru kullanın.
+
 Form'un teknik kimlik yanıtlarının silinmesi/değiştirilmesi veya Script Properties'in temizlenmesi yinelenen gönderim korumasını zayıflatır. Mutlak bir dış servis transaction garantisi verilmez. Script Properties depolaması ve Apps Script çalışma/kilit kotaları vardır; büyüyen yanıt listesinde tarama maliyeti yükselir. Yüksek hacim için kurum kotası ve saklama tasarımı ayrıca değerlendirilmelidir.
 
 Geçici ağ, 429/5xx veya doğrulanamayan makbuz hataları artan beklemeyle yeniden denenir. Deneme sayısı 5'e ulaştığında sonraki geçici hata FAILED olur. Servis yoksa BLOCKED olur; yapılandırma eklenip süreç yeniden başlatılınca bu işler tekrar alınır. Eksik URL, kaynak sürümü değişimi veya kesin servis hatası otomatik başarıya çevrilmez.

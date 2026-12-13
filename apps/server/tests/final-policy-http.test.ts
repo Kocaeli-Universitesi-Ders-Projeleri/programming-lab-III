@@ -7,6 +7,7 @@ vi.mock('../src/services/buildApplicationReport.js',()=>({buildApplicationReport
 import mongoose from 'mongoose';
 import { applicationRoutes } from '../src/routes/applications.js';
 import { Application,ValidationReport } from '../src/models/application.js';
+import { GoogleFormSubmission } from '../src/models/GoogleFormSubmission.js';
 import { AuditLog } from '../src/models/auth.js';
 import { buildApplicationReport } from '../src/services/buildApplicationReport.js';
 import { validationConfigHash } from '../src/services/validationPolicy.js';
@@ -22,6 +23,8 @@ async function setup(stale:boolean){
   vi.spyOn(ValidationReport,'findOne').mockReturnValue({session:()=>({lean:async()=>report}),lean:async()=>report} as any);
   vi.spyOn(mongoose,'startSession').mockResolvedValue({withTransaction:async(cb:any)=>cb(),endSession:async()=>{}} as any);
   const write=vi.spyOn(Application,'updateOne').mockResolvedValue({modifiedCount:1} as any);
+  vi.spyOn(GoogleFormSubmission,'init').mockResolvedValue(GoogleFormSubmission);
+  vi.spyOn(GoogleFormSubmission,'updateOne').mockResolvedValue({modifiedCount:1} as any);
   vi.spyOn(ValidationReport,'updateOne').mockResolvedValue({modifiedCount:1} as any);
   vi.spyOn(AuditLog,'create').mockResolvedValue([] as any);
   vi.mocked(buildApplicationReport).mockResolvedValue(report as any);
@@ -33,9 +36,9 @@ it('doğrudan onay isteği eski VIZE raporunu atlayamaz; kayıt yazılmaz',async
 });
 it('yeniden doğrulanmış FINAL raporu mevcut geçiş akışından onaylanır',async()=>{
   const write=await setup(false);const response=await request(app).patch('/admin/applications/'+id+'/status').send({status:'APPROVED'});
-  expect(response.status).toBe(200);expect(write).toHaveBeenCalledOnce();
+  expect(response.status).toBe(200);expect(response.body.status).toBe('COMPLETED');expect(write).toHaveBeenCalledOnce();
 });
 it('eski rapor GET isteğinde onaya hazır gösterilmez',async()=>{
   await setup(true);const response=await request(app).get('/applications/'+id+'/report');
-  expect(response.status).toBe(200);expect(response.body.policyStale).toBe(true);expect(response.body.readyForApproval).toBe(false);expect(response.body.testApprovalOverride).toBe(false);
+  expect(response.status).toBe(200);expect(response.body.policyStale).toBe(true);expect(response.body.readyForApproval).toBe(false);
 });

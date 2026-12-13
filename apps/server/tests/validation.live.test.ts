@@ -56,12 +56,8 @@ it.skipIf(process.env.LIVE_AUTH_TEST !== '1')('Atlas: güncel doğrulama ve manu
     expect((await ValidationReport.findOne({ application: id }))?.automatedPassed).toBe(false);
     await StudentProfile.updateOne({ _id: profile._id }, { $set: { department: data.department } });
     expect((await request(app).post(path + '/validate').set('Cookie', adminCookie).send({})).status).toBe(200);
-    expect((await status('APPROVED')).status).toBe(200);
-    // Completion also uses fresh data, independently of the stored APPROVED report.
-    await User.updateOne({ _id: student._id }, { $set: { name: 'Farklı Ad' } });
-    expect((await status('COMPLETED')).status).toBe(409);
-    await User.updateOne({ _id: student._id }, { $set: { name: data.name } });
-    expect((await status('COMPLETED')).status).toBe(200);
+    const approved = await status('APPROVED');
+    expect(approved.status).toBe(200); expect(approved.body.status).toBe('COMPLETED');
     expect((await Application.findById(id))?.status).toBe('COMPLETED');
     expect((await request(app).get('/api/v1/admin/applications/completed').set('Cookie', adminCookie)).body.total).toBe(1);
     expect((await request(app).post(path + '/validate').set('Cookie', adminCookie).send({})).status).toBe(409);

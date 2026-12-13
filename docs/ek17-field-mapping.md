@@ -30,7 +30,7 @@ Ad/soyad uygulamada tek name alanında tutulur. Son kelimeyi soyad kabul etme gi
 
 ## Üretim yöntemi
 
-XLSX paketindeki mevcut xl/worksheets/sheet1.xml içinde yalnız yukarıdaki eşlenen hücreler değiştirilir. Stil kimlikleri, sütun/satır ölçüleri, birleştirmeler ve yazdırma ayarları korunur. sharedStrings, styles, drawing, printerSettings, Sayfa2 ve diğer ZIP parçaları içerik olarak birebir korunur. Paket ZIP byte dizisi doğal olarak değişir; kaynak dosyaya yazılmaz.
+Çıktı, XLSX paketindeki xl/worksheets/sheet1.xml üzerinden hazırlanır. Kimlik, staj tarihleri ve işletme sütunları genişletilir. İşletme metni ve varsa uyruk, şablondaki satıra kaydırma stillerini kullanır. Dolu satırların yüksekliği metne göre ayarlanır. Yatay A4 baskıda sütunlar bir sayfa genişliğine sığdırılır ve satırlar gerektiğinde sonraki sayfaya geçer. Birleştirmeler ve Sayfa2 dahil diğer ZIP parçaları korunur.
 
 JSZip zaten ExcelJS üzerinden kurulu olan 3.10.2 sürümüyle doğrudan bağımlılık olarak tanımlandı; mevcut sürümler yükseltilmedi. Paket okuma/yazma yaklaşımı: [loadAsync](https://stuk.github.io/jszip/documentation/api_jszip/load_async.html), [generateAsync](https://stuk.github.io/jszip/documentation/api_jszip/generate_async.html). ExcelJS testlerde üretilen çalışma kitabını bağımsız okumak için kullanılır.
 
@@ -38,4 +38,4 @@ JSZip zaten ExcelJS üzerinden kurulu olan 3.10.2 sürümüyle doğrudan bağım
 
 Toplu istek 1–100 farklı başvuru içerir. Başvurular bölüm ve öğretim yılına göre gruplanır; her grup 17'lik parçalara ayrılır. Tek çalışma kitabı çıktıysa XLSX, birden fazla çalışma kitabı varsa ayrı XLSX dosyaları içeren ZIP döner. Yeni sayfa eklemek veya boş Sayfa2'yi öğrenci listesine çevirmek yoktur.
 
-Şablonun özgün dar sütunları ve sabit satır yükseklikleri korunur. Uzun ad/adres ve aynı hücredeki uyruk bilgilerinin basılı görünürlüğü Excel/uyumlu uygulamada manuel kabul gerektirir; otomatik sayfa ölçüsü veya punto değişikliği yapılmaz. Boş devam/düzenleyen/imza alanları nedeniyle çıktı tamamlanmış bir puantaj veya imzalı nihai evrak sayılmaz.
+Devam, düzenleyen ve imza alanları komisyon tarafından doldurulur.

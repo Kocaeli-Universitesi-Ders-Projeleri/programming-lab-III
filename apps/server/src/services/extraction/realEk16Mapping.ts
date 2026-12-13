@@ -3,14 +3,14 @@ export const REAL_TEMPLATE_VERSION = 'kou-ek16-table-map-v1';
 const key = (s: string) => s.normalize('NFKC').toLocaleLowerCase('tr-TR').replace(/[^\p{L}\p{N}]/gu, '');
 type Cell = ExtractionSegment;
 type Rule = [number, number, string, string];
+const cell = (cells: Cell[], row: number, column: number) => cells.find(c=>c.location.row===row && c.location.column===column);
 const student: Rule[] = [[1,3,'BÖLÜMÜ','Bölüm'],[2,1,'ADI SOYADI','Ad soyad'],[2,3,'DAHA ÖNCE YAPTIĞI STAJ GÜN SAYISI','Önceki staj günü'],[3,1,'DOĞUM TARİHİ','Doğum tarihi'],[3,3,'ÖĞRETİM YILI','Öğretim yılı'],[4,1,'ÖĞRENCİ NUMARASI','Öğrenci no'],[5,1,'İKAMETGÂH ADRESİ','İkametgâh adresi']];
 const company: Rule[] = [[1,1,'Adı','İşyeri adı'],[2,1,'Hizmet Alanı','Hizmet alanı'],[2,3,'Staj Başlama Tarihi','Staj başlangıç tarihi'],[3,1,'Telefon No','İşyeri telefonu'],[3,3,'Staj Bitiş Tarihi','Staj bitiş tarihi'],[4,1,'Faks No','Faks'],[4,3,'Staj Gün Sayısı','Staj gün sayısı'],[5,1,'E-Posta Adresi','İşyeri e-postası'],[6,1,'Web Adresi','Web adresi'],[6,3,'Çalışan Sayısı','Çalışan sayısı'],[7,1,'Mühendis Sayısı','Mühendis sayısı'],[8,1,'Adres Bilgisi','İşyeri adresi']];
 const employer: Rule[] = [[1,1,'Adı Soyadı','Yetkili ad soyad'],[2,1,'Görev / Unvanı','Görev / unvan'],[3,1,'E-Posta adresi','Yetkili e-postası'],[4,1,'Telefon No','Yetkili telefonu']];
 /** Accept only a complete known label/coordinate signature, never table number alone. */
-export function canonicalEk16(segments: ExtractionSegment[]): ExtractionSegment[] | null {
+export function canonicalEk16(segments: ExtractionSegment[]) {
   const tables = new Map<number, Cell[]>();
   for (const s of segments) if(s.location.kind === 'DOCX_CELL' && s.location.table !== undefined) tables.set(s.location.table,[...(tables.get(s.location.table) ?? []),s]);
-  const cell = (cells: Cell[], row: number, column: number) => cells.find(c=>c.location.row===row && c.location.column===column);
   const matches = (cells: Cell[], rules: Rule[]) => rules.every(([r,c,label])=>key(cell(cells,r,c)?.text ?? '')===key(label));
   const students=[...tables.values()].filter(t=>matches(t,student) && key(cell(t,1,1)?.text ?? '')===key('T.C. KİMLİK NO/ UYRUĞU') && key(cell(t,4,3)?.text ?? '')===key('E-POSTA ADRESİ /TELEFON NO') && key(cell(t,5,3)?.text ?? '').startsWith(key('SAĞLIK YARDIM STATÜSÜ')));
   const companies=[...tables.values()].filter(t=>matches(t,company) && key(cell(t,1,3)?.text ?? '').startsWith(key('Yurtdışı Stajımı')) && key(cell(t,5,3)?.text ?? '').startsWith(key('Hafta Sonu Çalışılıyor mu')) && key(cell(t,7,3)?.text ?? '').startsWith(key('Ücret Alıyor mu')));
@@ -46,5 +46,30 @@ export function canonicalEk16(segments: ExtractionSegment[]): ExtractionSegment[
     else for(const m of value.matchAll(/(evet|hayır|e|h)\s*[:.)-]?\s*(?:[☑☒]|\[x\])/g))emit(label,['e','evet'].includes(m[1]!)?'Evet':'Hayır',source);
   }
   // Weekend E/H is not a weekly schedule. Approval/signature cells are never parsed as names.
-  return output;
+  return { fields: output, visualChecks: visualChecks(e, [...tables.values()]) };
+}
+
+type Observed = 'EMPTY' | 'CONTENT_PRESENT';
+function visualChecks(employerCells: Cell[], tables: Cell[][]) {
+  const result: Record<string, Observed> = {};
+  const signature = cell(employerCells, 2, 3);
+  if (signature && key(signature.text).startsWith(key('İmza / Kaşe')) && signature.location.verticalMerge === 'restart') {
+    const merged = employerCells.filter(c => c.location.column === 3 && c.location.verticalMerge === 'continue');
+    const addedText = signature.text.replace(/^\s*İmza\s*\/\s*Kaşe\s*[:.]*\s*/iu, '');
+    const filled = addedText.trim() || [signature, ...merged].some(c => c.location.hasVisualContent);
+    result.employerSignature = result.employerStamp = filled ? 'CONTENT_PRESENT' : 'EMPTY';
+  }
+
+  const approvalTables = tables.filter(t => t.some(c => key(c.text).startsWith(key('Belge üzerindeki bilgilerin doğru olduğunu bildirir'))));
+  if (approvalTables.length !== 1) return result;
+  const student = cell(approvalTables[0]!, 1, 1);
+  const advisor = cell(approvalTables[0]!, 1, 2);
+  const studentArea = student?.text.match(/arz ederim\s*(Tarih:[\s\S]*İmza:[\s\S]*)$/iu)?.[1];
+  if (studentArea !== undefined) {
+    result.studentApprovalEmpty = student!.location.hasVisualContent || !/^Tarih:[\s._…/-]*İmza:[\s._…/-]*$/iu.test(studentArea) ? 'CONTENT_PRESENT' : 'EMPTY';
+  }
+  if (advisor && /^Adı:[\s\S]*Soyadı:[\s\S]*Tarih:[\s\S]*İmza:/iu.test(advisor.text)) {
+    result.advisorApprovalEmpty = advisor.location.hasVisualContent || !/^Adı:[\s._…/-]*Soyadı:[\s._…/-]*Tarih:[\s._…/-]*İmza:[\s._…/-]*$/iu.test(advisor.text) ? 'CONTENT_PRESENT' : 'EMPTY';
+  }
+  return result;
 }

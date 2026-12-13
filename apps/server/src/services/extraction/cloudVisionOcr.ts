@@ -1,0 +1,71 @@
+import sharp from 'sharp';
+import { z } from 'zod';
+import type { ExtractionSegment } from '@kou/shared';
+import { env } from '../../config/env.js';
+
+const vertex = z.object({ x: z.number().min(0).max(3200).default(0), y: z.number().min(0).max(3200).default(0) });
+const word = z.object({
+  boundingBox: z.object({ vertices: z.array(vertex).length(4) }),
+  confidence: z.number().min(0).max(1).default(0),
+  symbols: z.array(z.object({ text: z.string() })).max(200),
+});
+const responseSchema = z.object({
+  responses: z.tuple([z.object({
+    error: z.unknown().optional(),
+    fullTextAnnotation: z.object({
+      pages: z.array(z.object({ blocks: z.array(z.object({
+        paragraphs: z.array(z.object({ words: z.array(word).max(3000) })).max(1000),
+      })).max(1000) })).max(1),
+    }).optional(),
+  })]),
+});
+type WordBox = { text: string; x: number; y: number; width: number; height: number; confidence: number };
+const midY = (word: WordBox) => word.y + word.height / 2;
+
+export class CloudVisionOcr {
+  get configured() { return Boolean(env.GOOGLE_VISION_OCR_API_KEY); }
+
+  async recognize(bytes: Buffer, page: number): Promise<ExtractionSegment[]> {
+    const image = await sharp(bytes, { limitInputPixels: 16000000, failOn: 'warning' })
+      .rotate().flatten({ background: '#fff' }).resize({ width: 2400, height: 3200, fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 88 }).toBuffer();
+    const response = await fetch('https://vision.googleapis.com/v1/images:annotate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GOOGLE_VISION_OCR_API_KEY },
+      body: JSON.stringify({ requests: [{ image: { content: image.toString('base64') }, features: [{ type: 'DOCUMENT_TEXT_DETECTION' }] }] }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error('VISION_REQUEST_FAILED');
+    const payload = await response.text();
+    if (payload.length > 4000000) throw new Error('VISION_RESPONSE_LIMIT');
+    const { responses: [annotation] } = responseSchema.parse(JSON.parse(payload));
+    if (annotation.error) throw new Error('VISION_ANNOTATION_FAILED');
+    const words = annotation.fullTextAnnotation?.pages.flatMap(p => p.blocks.flatMap(b => b.paragraphs.flatMap(p => p.words))) ?? [];
+    if (words.length > 10000) throw new Error('VISION_WORD_LIMIT');
+    const boxes = words.map(({ boundingBox: { vertices }, confidence, symbols }): WordBox => {
+      const xs = vertices.map(v => v.x), ys = vertices.map(v => v.y);
+      const x = Math.min(...xs), y = Math.min(...ys);
+      return { text: symbols.map(s => s.text).join(''), x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y, confidence: confidence * 100 };
+    }).filter(w => w.text.trim() && w.width > 0 && w.height > 0);
+    const rows: WordBox[][] = [];
+    for (const box of boxes.sort((a, b) => midY(a) - midY(b))) {
+      const last = rows.at(-1), first = last?.[0];
+      if (first && Math.abs(midY(first) - midY(box)) < Math.min(first.height, box.height) / 2) last!.push(box);
+      else rows.push([box]);
+    }
+    return rows.map(words => {
+      words.sort((a, b) => a.x - b.x);
+      const text = words.map((word, index) => {
+        const previous = words[index - 1];
+        const columnGap = previous && word.x - previous.x - previous.width > Math.max(12, word.height * 1.5);
+        return (columnGap ? '\t' : previous ? ' ' : '') + word.text;
+      }).join('');
+      const { x, y } = words[0]!;
+      return {
+        text, confidence: Math.min(...words.map(w => w.confidence)),
+        location: { kind: 'OCR_LINE', page, x, y, pieces: words.map(({ confidence: _confidence, ...box }) => box) },
+      };
+    });
+  }
+}

@@ -20,5 +20,5 @@ it('düşük OCR güvenini gösterir ve imza/kaşe için otomatik başarı iddia
  const result:DocumentExtractionResponse={status:'PARTIAL',recognitionMethod:'OCR',extractorName:'ImageOcrExtractor',extractorVersion:'1.2.0',templateVersion:'unverified',templateVerified:false,rawText:'',extractionErrors:[],fieldSources:[],extractedFields:[{fieldName:'name',rawValue:'Sentetik',normalizedValue:'Sentetik',confidence:60,reviewRequired:true,extractionStatus:'LOW_CONFIDENCE',sourceLocation:{kind:'OCR_LINE',page:2}}]};
  render(<ExtractionResultView result={result}/>);
  expect(screen.getByText('Düşük OCR güveni — manuel inceleme gerekli')).toBeDefined();expect(screen.getByText('60.0 / 100')).toBeDefined();
- expect(screen.getByText(/İmza, kaşe ve onay alanlarının boşluğu manuel incelenmelidir/)).toBeDefined();expect(screen.getByText(/OCR güven puanı doğruluk garantisi değildir/)).toBeDefined();
+ expect(screen.getByText(/İmza, kaşe ve onay alanlarını orijinal belge üzerinden kontrol edin/)).toBeDefined();
 });

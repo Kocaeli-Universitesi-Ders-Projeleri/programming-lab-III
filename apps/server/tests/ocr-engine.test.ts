@@ -1,8 +1,11 @@
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import sharp from 'sharp';
 import {PDFDocument,StandardFonts} from 'pdf-lib';
 import {inspectExtraction} from '../src/services/inspection.js';
 import {ImageOcrExtractor} from '../src/services/extraction/extractors.js';
+import {inspectSignatureArea} from '../src/services/extraction/signatureArea.js';
+import {env} from '../src/config/env.js';
+import type {ExtractionSegment} from '@kou/shared';
 async function printed(){
  return sharp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320"><rect width="100%" height="100%" fill="white"/><g font-family="Arial" font-size="40" fill="black"><text x="40" y="70">Ad soyad: Sentetik Ogrenci</text><text x="40" y="150">E-posta: sentetik@example.test</text><text x="40" y="230">Telefon: +905550000001</text></g></svg>')).png().toBuffer();
 }
@@ -27,4 +30,38 @@ it('blank image does not invent text or fields',async()=>{
  const png=await sharp({create:{width:100,height:100,channels:3,background:'#fff'}}).png().toBuffer();
  const result=await new ImageOcrExtractor().extract(png);
  expect(result.status).toBe('EXTRACTION_UNAVAILABLE');expect(result.extractedFields.every(f=>f.extractionStatus==='MISSING')).toBe(true);
+});
+it('detects a blank or marked combined signature area only with a detected label and enclosing borders', async () => {
+ const label = { text: 'İmza / Kaşe', x: 100, y: 70, width: 84, height: 22 };
+ const lines: ExtractionSegment[] = [{ text: label.text, location: { kind: 'OCR_LINE', page: 1, pieces: [label] } }];
+ const picture = (mark: string) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="190">
+  <rect width="300" height="190" fill="white"/>
+  <rect x="30" y="14" width="240" height="145" fill="none" stroke="black" stroke-width="3"/>
+  <rect x="103" y="76" width="64" height="10" fill="black"/>${mark}</svg>`)).png().toBuffer();
+ const empty = await picture('');
+ const marked = await picture('<path d="M120 110 L138 130 L171 102 L184 129" fill="none" stroke="black" stroke-width="4"/>');
+ await expect(inspectSignatureArea(empty, lines)).resolves.toBe('EMPTY');
+ await expect(inspectSignatureArea(marked, lines)).resolves.toBe('CONTENT_PRESENT');
+ await expect(inspectSignatureArea(marked, [])).resolves.toBeUndefined();
+});
+it('handwriting-enabled OCR maps a Vision response through the same report pipeline', async () => {
+ const previous = env.GOOGLE_VISION_OCR_API_KEY;
+ env.GOOGLE_VISION_OCR_API_KEY = 'synthetic-key';
+ const word = (text: string, x: number, width: number) => ({
+  boundingBox: { vertices: [{x,y:22},{x:x+width,y:22},{x:x+width,y:48},{x,y:48}] },
+  confidence: .99, symbols: [...text].map(text => ({text})),
+ });
+ const result = { responses: [{ fullTextAnnotation: { pages: [{ blocks: [{ paragraphs: [
+  {words: [word('Ad', 10, 22), word('soyad:', 41, 55)]}, {words: [word('Sentetik', 160, 60), word('Öğrenci', 225, 54)]},
+ ] }] }] } }] };
+ const fetchVision = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify(result)));
+ try {
+  const report = await new ImageOcrExtractor().extract(await printed());
+  expect(fetchVision).toHaveBeenCalledWith('https://vision.googleapis.com/v1/images:annotate', expect.objectContaining({ method: 'POST' }));
+  expect(report.handwritingEngine).toBe('GOOGLE_CLOUD_VISION');
+  expect(report.extractedFields.find(field => field.fieldName==='name')).toMatchObject({ normalizedValue:'Sentetik Öğrenci', confidence:99 });
+ } finally {
+  fetchVision.mockRestore();
+  env.GOOGLE_VISION_OCR_API_KEY = previous;
+ }
 });

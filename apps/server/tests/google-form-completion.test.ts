@@ -15,9 +15,15 @@ import {buildApplicationReport} from '../src/services/buildApplicationReport.js'
 import {validationConfigHash} from '../src/services/validationPolicy.js';
 import {loadValidationOptions} from '../src/config/validation.js';
 import {ENGINE_VERSION} from '../src/validators/ValidationEngine.js';
+import {env} from '../src/config/env.js';
 const app=express();app.use(express.json());app.use(applicationRoutes);app.use((e:any,_q:any,r:any,_n:any)=>r.status(e.status||500).json({message:e.message}));
 const id='0123456789abcdef01234568';
-afterEach(()=>{vi.restoreAllMocks();vi.clearAllMocks();});
+const originalMode = { enabled: env.ALLOW_TEST_APPROVALS, environment: env.NODE_ENV };
+afterEach(()=>{
+ env.ALLOW_TEST_APPROVALS = originalMode.enabled;
+ env.NODE_ENV = originalMode.environment;
+ vi.restoreAllMocks();vi.clearAllMocks();
+});
 async function setup(status='APPROVED'){
  const options=await loadValidationOptions();
  const report={policy:'FINAL',engineVersion:ENGINE_VERSION,engineComplete:true,readyForApproval:true,validationConfigHash:validationConfigHash(options),issues:[],pending:[]};
@@ -29,15 +35,47 @@ async function setup(status='APPROVED'){
  vi.spyOn(mongoose,'startSession').mockResolvedValue(session as any);
  vi.spyOn(Application,'updateOne').mockResolvedValue({modifiedCount:1} as any);
  vi.spyOn(ValidationReport,'updateOne').mockResolvedValue({modifiedCount:1} as any);
- vi.spyOn(AuditLog,'create').mockResolvedValue([] as any);
+ const saveAudit = vi.spyOn(AuditLog.prototype, '$save').mockImplementation(async function (this: InstanceType<typeof AuditLog>) {
+   return this;
+ });
  vi.mocked(buildApplicationReport).mockResolvedValue(report as any);
- return {record,session};
+ return {record,session,saveAudit};
 }
-it('completion creates the outbox job in the same transaction without calling Google',async()=>{
- const {record,session}=await setup();const r=await request(app).patch('/admin/applications/'+id+'/status').send({status:'COMPLETED'});
+it.each([['UNDER_REVIEW', 'APPROVED'], ['APPROVED', 'COMPLETED']])('completion from %s creates the outbox job in the same transaction',async(status, next)=>{
+ const {record,session,saveAudit}=await setup(status);const r=await request(app).patch('/admin/applications/'+id+'/status').send({status:next});
  expect(r.status).toBe(200);expect(enqueueGoogleForm).toHaveBeenCalledWith(record,session);expect(r.body).toEqual({status:'COMPLETED'});
+ const states = status === 'UNDER_REVIEW' ? ['APPROVED', 'COMPLETED'] : ['COMPLETED'];
+ expect(Application.updateOne).toHaveBeenCalledWith(expect.anything(), {
+   $set: expect.objectContaining({ status: 'COMPLETED' }), $inc: { version: 1 },
+   $push: { history: { $each: states.map(status => expect.objectContaining({ status })) } },
+ }, { session });
+ expect(saveAudit.mock.contexts.map(audit => audit.event)).toEqual(states.map(state => 'APPLICATION_STATUS_' + state));
+ expect(saveAudit).toHaveBeenCalledWith(expect.objectContaining({ session }));
 });
 it('repeated completion cannot enqueue another job',async()=>{
  await setup('COMPLETED');const r=await request(app).patch('/admin/applications/'+id+'/status').send({status:'COMPLETED'});
  expect(r.status).toBe(409);expect(enqueueGoogleForm).not.toHaveBeenCalled();
+});
+it.each(['UNDER_REVIEW', 'INVALID'])('test completion from %s saves the failing report and skips real delivery', async status => {
+ const {session,saveAudit} = await setup(status);
+ env.ALLOW_TEST_APPROVALS = true;
+ vi.mocked(buildApplicationReport).mockResolvedValue({ policy: 'FINAL', engineComplete: true, readyForApproval: false, issues: ['Veri eksik'], calculatedDays: null } as any);
+ const response = await request(app).patch('/admin/applications/'+id+'/status').send({ status: 'APPROVED', testApproval: true, note: 'Sentetik veri testi' });
+ expect(response.status).toBe(200);
+ expect(response.body).toEqual({ status: 'COMPLETED' });
+ expect(Application.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ $set: { status: 'COMPLETED', testApproval: true, calculatedDays: null } }), { session });
+ expect(ValidationReport.updateOne).toHaveBeenCalledWith(expect.anything(), { $set: expect.objectContaining({ readyForApproval: false, issues: ['Veri eksik'] }) }, { upsert: true, session });
+ expect(enqueueGoogleForm).not.toHaveBeenCalled();
+ const states = status === 'INVALID' ? ['UNDER_REVIEW', 'APPROVED', 'COMPLETED'] : ['APPROVED', 'COMPLETED'];
+ expect(saveAudit.mock.contexts.map(audit => audit.event)).toEqual(states.map(state => 'APPLICATION_STATUS_' + state));
+ expect(saveAudit.mock.contexts.map(audit => audit.details?.reason)).toEqual(states.map(() => 'Sentetik veri testi'));
+});
+it('requires the explicit reason and disables test approval in production', async () => {
+ await setup('UNDER_REVIEW');
+ env.ALLOW_TEST_APPROVALS = true;
+ const approval = { status: 'APPROVED', testApproval: true };
+ expect((await request(app).patch('/admin/applications/'+id+'/status').send(approval)).status).toBe(400);
+ env.NODE_ENV = 'production';
+ expect((await request(app).patch('/admin/applications/'+id+'/status').send({ ...approval, note: 'Test' })).status).toBe(403);
+ expect(Application.updateOne).not.toHaveBeenCalled();
 });

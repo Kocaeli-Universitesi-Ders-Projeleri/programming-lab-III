@@ -8,8 +8,8 @@ vi.mock('../services/api', () => ({ api: { post: vi.fn(), patch: vi.fn() } }));
 vi.mock('../components/confirm', () => ({ confirmAction: vi.fn() }));
 import { confirmAction } from '../components/confirm';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); });
-function renderControls(ready = false) { const cache = new QueryClient(); render(<QueryClientProvider client={cache}><ReviewControls application={{ _id: 'test', status: 'UNDER_REVIEW', manualChecks: ready ? { employerSignature: true, employerStamp: true, studentApprovalEmpty: true, advisorApprovalEmpty: true } : undefined }} report={{ engineComplete: true, readyForApproval: ready }}/></QueryClientProvider>); return cache; }
-it('rapor hazır değilse onay endpointini çağırmaz', async () => { renderControls(); const button = screen.getByRole('button', { name: 'Başvuruyu onayla' }); expect((button as HTMLButtonElement).disabled).toBe(true); await userEvent.setup().click(button); expect(api.patch).not.toHaveBeenCalled(); });
+function renderControls(ready = false, testApprovalAllowed = false) { const cache = new QueryClient(); render(<QueryClientProvider client={cache}><ReviewControls application={{ _id: 'test', status: 'UNDER_REVIEW', testApprovalAllowed, manualChecks: ready ? { employerSignature: true, employerStamp: true, studentApprovalEmpty: true, advisorApprovalEmpty: true } : undefined }} report={{ engineComplete: true, readyForApproval: ready }}/></QueryClientProvider>); return cache; }
+it('rapor hazır değilse onay endpointini çağırmaz', async () => { renderControls(); const button = screen.getByRole('button', { name: 'Başvuruyu onayla ve tamamla' }); expect((button as HTMLButtonElement).disabled).toBe(true); await userEvent.setup().click(button); expect(api.patch).not.toHaveBeenCalled(); });
 it('kısmi manuel incelemede işaretlenmeyenleri false gönderir', async () => {
   vi.mocked(api.post).mockResolvedValue({ data: {} }); renderControls(); const user = userEvent.setup();
   await user.click(screen.getByRole('checkbox', { name: 'İşveren imzası var' })); await user.click(screen.getByRole('button', { name: 'Manuel kontrolleri kaydet' }));
@@ -17,6 +17,17 @@ it('kısmi manuel incelemede işaretlenmeyenleri false gönderir', async () => {
 });
 it('hazır raporda onayı kullanıcı iptal ederse göndermez, kabul ederse gönderir', async () => {
   vi.mocked(api.patch).mockResolvedValue({ data: {} }); const dialog = vi.mocked(confirmAction).mockResolvedValueOnce(false).mockResolvedValueOnce(true); renderControls(true); const user = userEvent.setup();
-  await user.click(screen.getByRole('button', { name: 'Başvuruyu onayla' })); await vi.waitFor(() => expect(dialog).toHaveBeenCalledTimes(1)); expect(api.patch).not.toHaveBeenCalled();
-  await user.click(screen.getByRole('button', { name: 'Başvuruyu onayla' })); await vi.waitFor(() => expect(api.patch).toHaveBeenCalledWith('/admin/applications/test/status', { status: 'APPROVED', note: '' }, expect.anything()));
+  await user.click(screen.getByRole('button', { name: 'Başvuruyu onayla ve tamamla' })); await vi.waitFor(() => expect(dialog).toHaveBeenCalledTimes(1)); expect(api.patch).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Başvuruyu onayla ve tamamla' })); await vi.waitFor(() => expect(api.patch).toHaveBeenCalledWith('/admin/applications/test/status', { status: 'APPROVED', note: '' }, expect.anything()));
+});
+it('hatalı raporu yalnız gerekçeli test işlemiyle tamamlar', async () => {
+  vi.mocked(confirmAction).mockResolvedValue(true);
+  vi.mocked(api.patch).mockResolvedValue({ data: { status: 'COMPLETED' } });
+  renderControls(false, true);
+  const button = screen.getByRole('button', { name: 'Test için onayla ve tamamla' }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  const user = userEvent.setup();
+  await user.type(screen.getByRole('textbox', {name:'Test onayı gerekçesi'}), 'Sentetik veri testi');
+  await user.click(button);
+  await vi.waitFor(() => expect(api.patch).toHaveBeenCalledWith('/admin/applications/test/status', { status: 'APPROVED', note: 'Sentetik veri testi', testApproval: true }, expect.anything()));
 });

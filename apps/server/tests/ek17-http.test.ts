@@ -36,7 +36,7 @@ it('only exports after full eligibility check in snapshot transaction, saves sep
  const r=await send({applications:[selected]});
  expect(r.status).toBe(200);expect(r.headers['cache-control']).toBe('no-store');expect(r.headers['content-disposition']).toContain('ek17-synthetic.xlsx');
  expect(session.withTransaction).toHaveBeenCalledWith(expect.any(Function),{readConcern:{level:'snapshot'}});
- expect(loadEk17Rows).toHaveBeenCalledWith([selected],session);expect(saveEk17Output).toHaveBeenCalledWith(bytes,'xlsx');expect(session.endSession).toHaveBeenCalledOnce();
+ expect(loadEk17Rows).toHaveBeenCalledWith([selected],session);expect(saveEk17Output).toHaveBeenCalledWith(bytes,'xlsx',false);expect(session.endSession).toHaveBeenCalledOnce();
 });
 it('invalid member prevents any output; storage errors never produce a successful response',async()=>{
  vi.mocked(loadEk17Rows).mockRejectedValueOnce(Object.assign(new Error('ineligible'),{status:409}));

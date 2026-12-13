@@ -24,8 +24,9 @@ export async function processGoogleFormOnce(){
  let status='FAILED',error:string|undefined,receipt:string|undefined;
  let retry=false;
  try{
-  const record=await Application.findOne({_id:job.application,deletedAt:null,status:'COMPLETED'}).select('formVersion').lean();
+  const record=await Application.findOne({_id:job.application,deletedAt:null,status:'COMPLETED'}).select('formVersion testApproval').lean();
   if(!record)throw new FormDeliveryError('APPLICATION_NOT_COMPLETED');
+  if(record.testApproval)throw new FormDeliveryError('TEST_APPLICATION');
   if((record.formVersion??1)!==job.sourceVersion)throw new FormDeliveryError('SOURCE_CHANGED');
   if(!job.formUrl)throw new FormDeliveryError('FORM_URL_REQUIRED');
   receipt=await deliverGoogleForm({requestId:job.requestId,formUrl:job.formUrl,data:job.payload});

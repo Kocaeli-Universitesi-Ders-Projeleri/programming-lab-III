@@ -3,6 +3,7 @@ export interface SourceLocation {
   kind: 'DOCX_CELL' | 'PARAGRAPH' | 'PDF_LINE' | 'DOC_TEXT' | 'OCR_LINE';
   page?: number; table?: number; row?: number; column?: number; paragraph?: number;
   x?: number; y?: number; gridSpan?: number; verticalMerge?: string;
+  hasVisualContent?: boolean;
   pieces?: { text: string; x: number; y: number; width: number; height: number }[];
 }
 export interface ExtractionSegment { text: string; location: SourceLocation; confidence?: number }
@@ -14,7 +15,8 @@ export interface ExtractedField {
 }
 export interface DocumentExtractionResult {
   recognitionMethod?: 'TEXT_LAYER' | 'OCR' | 'MIXED';
-  manualReviewFields?: {fieldName:string;status:'MANUAL_REVIEW_REQUIRED';reason:string}[];
+  handwritingEngine?: 'GOOGLE_CLOUD_VISION';
+  manualReviewFields?: {fieldName:string;status:'MANUAL_REVIEW_REQUIRED';reason:string;observed?:'EMPTY'|'CONTENT_PRESENT'}[];
   extractorName: string; extractorVersion: string; templateVersion: string;
   templateVerified: boolean; status: ExtractionStatus; rawText: string;
   extractedFields: ExtractedField[]; fieldSources: ExtractionSegment[]; extractionErrors: string[];

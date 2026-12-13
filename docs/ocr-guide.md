@@ -2,11 +2,13 @@
 
 Bu sürüm PNG/JPEG görüntülerde ve metin katmanı bulunmayan PDF sayfalarında gerçek Tesseract.js 7.0.0 OCR çalıştırır. Türkçe ve İngilizce 1.0.0 dil paketleri npm bağımlılıklarıyla gelir. Sharp görüntüyü bellekte yönlendirir, beyaz zemine alır, sınırlı boyuta indirir, gri ton ve kontrast/keskinlik işlemi uygular. Orijinal belge değişmez.
 
-PDF'nin mevcut metin katmanı korunur. Yalnız metni olmayan sayfa yerel canvas ile görüntülenip OCR'ye verilir. Kısmen metin içeren bir sayfanın diğer görüntü alanlarına ikinci OCR uygulanmaz; sayfa düzeyinde eksik okuma olasılığı manuel inceleme sınırıdır. DOCX gerçek tablo haritası ve eski DOC okuyucusu korunur.
+Yerel okumada PDF'nin metin katmanı kullanılır. Metinsiz sayfalar görüntüye dönüştürülüp OCR'ye verilir. DOCX tablo haritası ve eski DOC okuyucusu ayrı çalışır.
 
 ## Veri ve çalışma koşulları
 
-Belge baytları üçüncü taraf OCR servisine gönderilmez. Model ve WASM dosyaları yerel paketlerden yüklenir; istek sırasında internetten model indirilmez. Tesseract 7'nin object-form dil başlatma uyumsuzluğu nedeniyle dil kodları ve yerel gzip dosyaları kullanılır. Sadece herkese açık model dosyaları her iş için ayrı işletim sistemi geçici dizinine kopyalanır; görüntü/veri bu dizine yazılmaz. Normal kapanışta motor sonlandırılır ve yalnız o işin model dizini silinir. Sürecin zorla kesilmesinde geçici model dizini kalabilir; burada kişisel belge bulunmaz.
+Varsayılan yerel okuma, belgeleri cihazda işler. Model ve WASM dosyaları yerel paketlerden yüklenir. Tesseract, dil modellerini her iş için ayrı bir geçici dizine alır ve normal kapanışta bu dizini temizler. Belge görüntüleri bellekte işlenir.
+
+El yazısı desteğini etkinleştirmek için sunucuda `GOOGLE_VISION_OCR_API_KEY` tanımlayın. Bu ayar, PNG ve JPEG belgelerinin ve PDF'nin ilk üç sayfasının görüntülerini Google Cloud Vision'a gönderir. Kurumda kişisel belge aktarımı için gerekli yetki varsa etkinleştirin. Hizmete erişilemediğinde rapor, yerleşik okuyucunun kullanıldığını gösterir. [Google Cloud Vision el yazısı dokümantasyonu](https://docs.cloud.google.com/vision/docs/handwriting)
 
 Kurulum mevcut npm install/npm ci üzerinden yapılır; .env değişikliği veya gizli API anahtarı gerekmez. Çalışma ortamı worker threads, WASM, Sharp ve @napi-rs/canvas yerel modülünü desteklemelidir. Dağıtım paketinde tur/eng traineddata.gz, Tesseract worker/WASM dosyaları ve inspectionWorker çıktısı bulunmalıdır. Serverless süre/memory/native modül sınırları ayrıca kabul testi gerektirir; dağıtım değişikliği yapılmadı.
 
@@ -32,9 +34,9 @@ Kimlik için 11 rakam ve sıfırla başlamama; tarih için gerçek takvim günü
 
 ## İmza, kaşe ve el yazısı
 
-İşveren imzası, işveren kaşesi, öğrenci onay alanının boşluğu ve danışman onay alanının boşluğu MANUAL_REVIEW_REQUIRED olarak ayrıca belirtilir. OCR'de bir kelime görülmesi imza/kaşe varlığını, kişiye aidiyeti veya gerçekliğini kanıtlamaz. Mevcut komisyon manuel kontrolleri kaldırılmadı.
+Tanınan Ek-16 DOCX şablonunda birleşik imza/kaşe hücresi ve öğrenci ile danışman onay hücreleri incelenir. Görüntülerde birleşik imza/kaşe alanı, etiketi ve çevresindeki dört tablo çizgisi okunabildiğinde incelenir. Rapor boş, iz veya içerik bulundu ve boşluk belirlenemedi sonuçlarını gösterir. Komisyon imzayı, kaşeyi ve onayları belgenin kendisinden kontrol eder.
 
-Doğrulanmış HTR/el yazısı modeli eklenmedi. Tesseract yalnız metin okuma yardımcısıdır; el yazısı için doğruluk veya kabul garantisi yoktur. Temsili el yazılı kurum örnekleriyle ayrıca değerlendirme gerekir. templateVerified:false korunur; OCR güveni yüksek olsa dahi gerekçeli komisyon incelemesinin yerine geçmez.
+Google Cloud Vision etkinleştirildiğinde el yazısı dahil okunan metin, diğer OCR sonuçlarıyla aynı alan eşleştirme ve güven kontrollerinden geçer. Türkçe el yazısı doğruluğunu kurumun temsilî belgeleriyle değerlendirin.
 
 ## Form ve karşılaştırma
 

@@ -25,10 +25,10 @@ it('takvim anahtar sırası hash sonucunu değiştirmez',()=>{
   const a={start:'2026-06-01',end:'2026-09-01'},b={start:'2027-06-01',end:'2027-09-01'};
   expect(validationConfigHash({...options(),academicPeriods:{'2025-2026 Yaz':a,'2026-2027 Yaz':b}})).toBe(validationConfigHash({...options(),academicPeriods:{'2026-2027 Yaz':b,'2025-2026 Yaz':a}}));
 });
-it('sunum onayı FINAL politikasında hiçbir bayrakla etkinleşmez',()=>{
-  expect(canUseTestApproval(true,options())).toBe(false);
-  expect(canUseTestApproval(false,options())).toBe(false);
-  expect(canUseTestApproval(true,{...options(),policy:'VIZE'})).toBe(true);
+it('açık ayarla test onayına yerelde izin verir ve üretimde kapatır',()=>{
+  expect(canUseTestApproval(true,'development')).toBe(true);
+  expect(canUseTestApproval(false,'development')).toBe(false);
+  expect(canUseTestApproval(true,'production')).toBe(false);
 });
 it.each(['engineer','identity','days','notice','profile'] as const)('FINAL %s hatasını manuel imzalarla bile onaylamaz',kind=>{
   const c=validationFixture();c.manualChecks=positiveManualChecks;c.policy='FINAL';c.options=options();

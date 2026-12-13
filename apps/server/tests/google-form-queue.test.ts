@@ -46,3 +46,9 @@ it('URL veya değişmiş kaynakta göndermez',async()=>{
  job.formUrl=null;await processGoogleFormOnce();expect(deliverGoogleForm).not.toHaveBeenCalled();expect(update.mock.calls[0][1].$set.lastError).toBe('FORM_URL_REQUIRED');
  job.formUrl='https://forms.gle/allowed';job.sourceVersion=2;await processGoogleFormOnce();expect(deliverGoogleForm).not.toHaveBeenCalled();expect(update.mock.calls[1][1].$set.lastError).toBe('SOURCE_CHANGED');
 });
+it('a test approval blocks a job even when an outbox record already exists', async () => {
+ vi.spyOn(Application,'findOne').mockReturnValue({select:()=>({lean:async()=>({formVersion:1,testApproval:true})})} as any);
+ await processGoogleFormOnce();
+ expect(deliverGoogleForm).not.toHaveBeenCalled();
+ expect(update.mock.calls[0][1].$set.lastError).toBe('TEST_APPLICATION');
+});

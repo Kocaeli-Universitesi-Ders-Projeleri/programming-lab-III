@@ -3,6 +3,7 @@ export const Application = model('InternshipApplication', new Schema({
   student: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   number: { type: String, required: true, unique: true },
   status: { type: String, enum: ['UPLOADED', 'UNDER_REVIEW', 'INVALID', 'APPROVED', 'COMPLETED'], default: 'UPLOADED', index: true },
+  testApproval: { type: Boolean, default: false },
   data: { type: Schema.Types.Mixed, required: true },
   calculatedDays: { type: Number, default: null },
   document: { type: Schema.Types.ObjectId, ref: 'Document', required: true },

@@ -21,7 +21,7 @@ async function accessible(req:import('express').Request){
 googleFormRoutes.get('/applications/:id/google-form',async(req,res)=>{
  const record=await accessible(req);
  const submission=await GoogleFormSubmission.findOne({application:record._id}).select('status attempts lastError lastAttemptAt submittedAt receipt sourceVersion formUrl').lean();
- res.setHeader('Cache-Control','no-store');res.json({url:record.googleFormUrl??null,configured:bridgeConfigured(),submission});
+ res.setHeader('Cache-Control','no-store');res.json({url:record.googleFormUrl??null,configured:bridgeConfigured(),submission,...(record.testApproval ? {testApproval:true} : {})});
 });
 googleFormRoutes.put('/applications/:id/google-form',authorize('ROLE_STUDENT'),userLimit(20,60000),async(req,res)=>{
  const parsed=googleFormUrlSchema.safeParse(req.body);if(!parsed.success)throw new HttpError(400,'Geçerli bir Google Form adresi girin.','INVALID_GOOGLE_FORM_URL');
@@ -38,6 +38,7 @@ googleFormRoutes.post('/admin/applications/:id/google-form/retry',async(req,res)
  const input=z.object({reason:z.string().trim().min(10).max(1000),url:googleFormUrlSchema.shape.url.optional()}).strict().safeParse(req.body);
  if(!input.success)throw new HttpError(400,'En az 10 karakter gerekçe ve gerekiyorsa geçerli URL girin.');
  const record=await accessible(req);if(record.status!=='COMPLETED')throw new HttpError(409,'Başvuru tamamlanmış olmalıdır.');
+ if(record.testApproval)throw new HttpError(409,'Test başvuruları Google Form’a gönderilmez.');
  const session=await mongoose.startSession();
  try{await session.withTransaction(async()=>{
  const locked=await Application.updateOne({_id:record._id,deletedAt:null,status:'COMPLETED',version:record.version},{$inc:{version:1}},{session});

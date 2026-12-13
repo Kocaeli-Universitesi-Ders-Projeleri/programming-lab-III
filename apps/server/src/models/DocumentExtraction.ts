@@ -6,7 +6,9 @@ export const DocumentExtraction = model('DocumentExtraction', new Schema({
   extractorName: { type: String, required: true }, extractorVersion: { type: String, required: true },
   templateVersion: { type: String, required: true }, templateVerified: { type: Boolean, required: true },
   status: { type: String, enum: ['EXTRACTED', 'PARTIAL', 'EXTRACTION_UNAVAILABLE', 'FAILED'], required: true },
-  recognitionMethod: {type:String,enum:['TEXT_LAYER','OCR','MIXED']}, manualReviewFields: [Schema.Types.Mixed],
+  recognitionMethod: {type:String,enum:['TEXT_LAYER','OCR','MIXED']},
+  handwritingEngine: {type:String,enum:['GOOGLE_CLOUD_VISION']},
+  manualReviewFields: [Schema.Types.Mixed],
   rawText: { type: String, maxlength: 500000, select: false },
   extractedFields: [field], fieldSources: { type: [Schema.Types.Mixed], select: false }, extractionErrors: [String],
 }, { timestamps: true }));

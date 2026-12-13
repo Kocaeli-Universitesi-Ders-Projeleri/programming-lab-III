@@ -20,16 +20,22 @@ Copy-Item .env.example .env
 npm.cmd run dev
 ```
 
-Mevcut .env üzerine kopyalama yapılmaz. Bu çalışma .env veya Atlas bağlantı bilgilerini değiştirmedi. Arayüz http://localhost:5173, API http://localhost:4000/api/v1/health; DB hazırlığı /api/v1/health/ready üzerinden izlenir. Veri yönetimi gerekiyorsa ayrı demo ortamı kullanılır; seed/restore otomatik çalıştırılmaz.
+Arayüz http://localhost:5173 adresindedir. API durumu http://localhost:4000/api/v1/health, veritabanı hazırlığı /api/v1/health/ready üzerinden izlenir.
+
+### Sentetik başvuruyu tamamlama
+
+Yerel sunucuda `ALLOW_TEST_APPROVALS=true` ayarıyla admin panelinden başvuruyu açın. **İncelemeyi başlat** düğmesini kullanıp bir test gerekçesi girin ve **Test için onayla ve tamamla** düğmesine basın. Hatalı / Eksik durumundaki başvuruda test işlemi doğrudan kullanılabilir. Başvuru geçmişine onay ve tamamlama yazılır. Doğrulama bulguları raporda görünür.
+
+**Tamamlanan belgeler** sayfasından test başvurusunu seçip Ek-17 indirebilirsiniz. Test dosyası `TEST` başlığıyla üretilir ve hesaplanmış staj günü bulunamadığında formdaki beyan edilen gün kullanılır. Test başvuruları Google Form gönderimine alınmaz.
 
 ## Final özellikleri
 
 | Alan | Davranış |
 |---|---|
 | Ek-16 | Gerçek DOCX tablo haritası, kaynak/sürüm ve belirsiz alan yönetimi; kurumun görsel kabulü bekler. |
-| FINAL doğrulama | Güncel politika raporu, kaynak karşılaştırması ve manuel kontroller olmadan onay/tamamlama yok. |
-| OCR | Yerel Türkçe/İngilizce basılı metin OCR; düşük güven aktarılmaz. Özel HTR veya otomatik imza/kaşe doğrulaması yok. |
-| Google Forms | COMPLETED ile kalıcı iş oluşturma, ayrı gönderim durumu, gerçek makbuz ve aynı istek kimliğiyle tekrar koruması. Kurum kurulumu bekler. |
+| FINAL doğrulama | Normal onay güncel rapor, kaynak karşılaştırması ve manuel kontrolleri gerektirir. Onay başvuruyu otomatik tamamlar. |
+| OCR / HTR | Yerel Türkçe ve İngilizce OCR, isteğe bağlı Google Cloud Vision el yazısı okuma ve tanınan alanlarda boşluk tespiti. |
+| Google Forms | Normal başvuru tamamlandığında gönderim kuyruğa alınır. Başarıyı doğrulayan Google makbuzu gösterilir. |
 | Ek-17 | Şablonu koruyan tekli/toplu üretim, 17 satır kapasitesi, bölüm/yıl gruplama; boş ikinci sayfa ve bilinmeyen alanlar korunur. |
 | Admin | Ad/no/yıl/tarih/durum/gönderim filtreleri; gerçek kayıtlardan rapor, eski/eksik raporların ayrılması. |
 
