@@ -1,4 +1,7 @@
+import { z } from 'zod';
+import { applyConfidence,manualVisualChecks } from './quality.js';
 import type { DocumentExtractionResult, ExtractedField, ExtractionSegment } from '@kou/shared';
+import { canonicalEk16, REAL_TEMPLATE_VERSION } from './realEk16Mapping.js';
 export const TEMPLATE_VERSION = 'label-map-unverified-v1';
 type Group = 'student' | 'company' | 'employer';
 const definitions: { key: string; group: Group; labels: string[] }[] = [
@@ -48,22 +51,31 @@ function fieldFor(label: string, group: Group) {
 }
 function normalizedValue(key: string, raw: string): string | null {
   const value = raw.normalize('NFKC').replace(/\s+/g, ' ').trim();
-  if (['identityNumber', 'studentNumber'].includes(key)) return /^[A-Za-z0-9]+$/.test(value) ? value : null;
+  if (key==='identityNumber') return /^[1-9]\d{10}$/.test(value)?value:null;
+  if (key==='studentNumber') return /^[A-Za-z0-9]+$/.test(value)?value:null;
+  if (/email$/i.test(key)) return z.string().email().safeParse(value).success?value.toLowerCase():null;
+  if (/phone$/i.test(key)||key==='fax') return /^\+?[\d ()/.-]{7,30}$/.test(value)&&value.replace(/\D/g,'').length>=7?value:null;
   if (['birthDate', 'startDate', 'endDate'].includes(key)) {
     const match = /^(\d{2})[./](\d{2})[./](\d{4})$/.exec(value);
     const iso = match ? `${match[3]}-${match[2]}-${match[1]}` : value;
     const date = new Date(iso + 'T00:00:00Z');
     return /^\d{4}-\d{2}-\d{2}$/.test(iso) && Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
   }
-  if (['previousInternshipDays', 'healthStatus', 'declaredDays', 'employeeCount', 'engineerCount'].includes(key)) return /^\d+(?:[.,]\d+)?$/.test(value) ? value.replace(',', '.') : null;
+  if (['previousInternshipDays', 'healthStatus', 'declaredDays', 'employeeCount', 'engineerCount'].includes(key)) {
+    if(!/^\d+(?:[.,]\d+)?$/.test(value))return null;
+    const n=Number(value.replace(',','.'));
+    if(!Number.isFinite(n)||key!=='declaredDays'&&!Number.isInteger(n)||key==='healthStatus'&&(n<1||n>6)||key==='employeeCount'&&n<1||key==='declaredDays'&&(n<=0||n>367||n*2%1!==0))return null;
+    return String(n);
+  }
   if (['abroad', 'paid'].includes(key)) return labelKey(value) === 'evet' ? 'true' : labelKey(value) === 'hayır' ? 'false' : null;
   return value;
 }
 export function mapFields(segments: ExtractionSegment[]) {
+  segments = canonicalEk16(segments) ?? segments;
   // PDF lines can contain several label/value pairs in separate columns.
   // Preserve original pieces in fieldSources; never consume the next label as a value.
   segments = segments.flatMap(segment => {
-    if (segment.location.kind !== 'PDF_LINE' || !segment.text.includes('\t') || heading(segment.text)) return [segment];
+    if (!['PDF_LINE','OCR_LINE'].includes(segment.location.kind) || !segment.text.includes('\t') || heading(segment.text)) return [segment];
     const tokens = segment.text.split('\t'), parts: ExtractionSegment[] = [];
     const isLabel = (text: string) => definitions.some(field => field.labels.some(alias => labelKey(alias) === labelKey(text.split(':')[0]!)));
     for (let i = 0; i < tokens.length; i++) {
@@ -71,7 +83,7 @@ export function mapFields(segments: ExtractionSegment[]) {
       if (!isLabel(token)) continue;
       let text = token;
       if (!token.includes(':') && tokens[i + 1] && !isLabel(tokens[i + 1]!)) text += '\t' + tokens[++i];
-      parts.push({ text, location: segment.location });
+      parts.push({ text, location: segment.location, ...(segment.confidence!==undefined?{confidence:segment.confidence}:{}) });
     }
     return parts.length ? parts : [segment];
   });
@@ -97,18 +109,20 @@ export function mapFields(segments: ExtractionSegment[]) {
     const candidate = filled[0];
     if (!candidate) return { fieldName: definition.key, rawValue: '', normalizedValue: null, sourceLocation: matches[0]?.segment.location ?? null, extractionStatus: 'MISSING' };
     const normalized = normalizedValue(definition.key, candidate.value);
-    return { fieldName: definition.key, rawValue: candidate.value, normalizedValue: normalized, sourceLocation: candidate.segment.location, extractionStatus: normalized === null ? 'INVALID' : 'EXTRACTED' };
+    return applyConfidence({ fieldName: definition.key, rawValue: candidate.value, normalizedValue: normalized, sourceLocation: candidate.segment.location, extractionStatus: normalized === null ? 'INVALID' : 'EXTRACTED' },filled.map(m=>m.segment.confidence??0),filled.some(m=>m.segment.location.kind==='OCR_LINE'));
   });
 }
-export function extractionResult(extractorName: string, segments: ExtractionSegment[], errors: string[] = []): DocumentExtractionResult {
+export function extractionResult(extractorName: string, segments: ExtractionSegment[], errors: string[] = [], method?:DocumentExtractionResult['recognitionMethod']): DocumentExtractionResult {
   const rawText = segments.map(segment => segment.text).join('\n');
   if (rawText.length > 500000 || segments.length > 10000 || segments.some(segment => segment.text.length > 10000) || JSON.stringify(segments).length > 2000000) throw new Error('EXTRACTION_LIMIT');
   const extractedFields = mapFields(segments), populated = extractedFields.filter(field => field.extractionStatus === 'EXTRACTED').length;
-  return { extractorName, extractorVersion: '1.0.0', templateVersion: TEMPLATE_VERSION, templateVerified: false,
+  const hasOcr=segments.some(s=>s.location.kind==='OCR_LINE');
+  return { recognitionMethod:method??(hasOcr?(segments.some(s=>s.location.kind!=='OCR_LINE')?'MIXED':'OCR'):'TEXT_LAYER'), manualReviewFields:manualVisualChecks, extractorName, extractorVersion: '1.2.0', templateVersion: canonicalEk16(segments) ? REAL_TEMPLATE_VERSION : TEMPLATE_VERSION, templateVerified: false,
     status: !rawText.trim() ? 'EXTRACTION_UNAVAILABLE' : populated === definitions.length ? 'EXTRACTED' : 'PARTIAL',
-    rawText, extractedFields, fieldSources: segments, extractionErrors: [...errors, 'Gerçek Ek-16 şablonuyla alan haritası doğrulanmadı.', ...(!rawText.trim() ? ['Okunabilir metin katmanı bulunamadı. OCR bu sürümde yok.'] : !populated ? ['Metin okundu; güvenilir etiket/değer eşlemesi bulunamadı.'] : [])] };
+    rawText, extractedFields, fieldSources: segments, extractionErrors: [...errors, canonicalEk16(segments) ? 'Gerçek Ek-16 tablo haritası tanındı. Doldurulmuş kurum örneğiyle son kabul ve imza/kaşe için manuel inceleme gerekir.' : 'Gerçek Ek-16 şablonuyla alan haritası doğrulanmadı.', ...(!rawText.trim() ? ['Okunabilir metin bulunamadı; alanlar manuel incelenmelidir.'] : !populated ? ['Metin okundu; güvenilir etiket/değer eşlemesi bulunamadı.'] : [])] };
 }
 export function unavailableExtraction(message: string): DocumentExtractionResult {
   const result = extractionResult('UnavailableExtractor', []);
+  delete result.recognitionMethod;
   result.extractionErrors = [message, 'Okunamayan alanlar tahmin edilmedi.']; return result;
 }

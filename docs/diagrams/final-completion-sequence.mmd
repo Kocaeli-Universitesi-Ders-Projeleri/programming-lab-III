@@ -1,0 +1,28 @@
+sequenceDiagram
+ actor Admin as Komisyon
+ participant API as Express API
+ participant DB as Atlas transaction
+ participant Worker as Delivery worker
+ participant Bridge as Institution Apps Script
+ participant Form as Google Form
+ Admin->>API: COMPLETED request
+ API->>API: Current FINAL, source comparison, manual checks
+ alt validation rejected
+ API-->>Admin: 409; no completion
+ else eligible
+ API->>DB: Optimistic status + report + audit + unique outbox job
+ DB-->>API: Commit
+ API-->>Admin: COMPLETED
+ Worker->>DB: Claim pending job with lease
+ Worker->>Bridge: Same requestId and snapshot
+ alt service not configured or delivery failed
+ Worker->>DB: BLOCKED / retry / FAILED
+ Note over DB: Application stays COMPLETED
+ else actual submission or recovered receipt
+ Bridge->>Bridge: Lock and duplicate check
+ Bridge->>Form: FormResponse.submit if not previously submitted
+ Form-->>Bridge: Real response ID
+ Bridge-->>Worker: Matching requestId and receipt
+ Worker->>DB: SUCCESS using same lease token
+ end
+ end

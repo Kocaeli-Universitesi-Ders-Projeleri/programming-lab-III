@@ -1,40 +1,60 @@
-# Vize teknik teslimleri
+# Final teknik teslimleri
 
-PHASE 5 güncel durum: [politika ve admin yönetimi raporu](vize-phase-5.md), [completed düzeltme/silme akışı](diagrams/admin-completed-update-delete.mmd). VIZE ileri kuralları bilgilendirici tutar; temel şema, manuel komisyon kontrolleri ve güncel karşılaştırma zorunludur. FINAL ileri kuralları da onay kapısına dahil eder. Admin gerekçeli düzenleme sonrası UNDER_REVIEW ve yeniden karşılaştırma gerekir; öğrenci COMPLETED kilidi korunur. Aşağıdaki eski aşama notları tarihli açıklamalardır.
+Güncel kapsam final-stage-1.md … final-stage-7.md belgelerindedir. Önceki vize-stage belgeleri tarihli kayıtlardır.
 
-PHASE 4: [üç kaynak karşılaştırma akışı](diagrams/three-way-comparison.mmd), [tasarım/güncellik sözleşmesi](vize-phase-4-design.md), [aşama ve test kanıtları](vize-phase-4.md). Önceki aşama notlarından farklı olarak alan bazlı A/B/C raporu ve STALE kontrolü uygulanmıştır. VIZE/FINAL ayrımı ve admin completed içerik yetkileri hâlâ sonraki aşamadır.
+## Mimari ve veri akışı
 
-PHASE 3 ekleri: [gerçek extractor sınıfları](diagrams/class.mmd), [extraction akışı](diagrams/document-extraction-flow.mmd), [alan haritası ve şablon doğrulama sınırı](ek16-field-mapping.md), [test raporu](vize-phase-3.md). Alan okuma ile üç kaynaklı karşılaştırma farklı aşamalardır; karşılaştırma henüz uygulanmadı.
+[Final mimari](diagrams/final-architecture.mmd), [tamamlama/gönderim sequence](diagrams/final-completion-sequence.mmd). Önceki [ER](diagrams/database.mmd), [sınıf](diagrams/class.mmd) ve [karşılaştırma](diagrams/three-way-comparison.mmd) kaynakları tarihsel bağlamla birlikte okunmalıdır.
 
-Mermaid kaynakları: [mimari](diagrams/architecture.mmd), [sınıf](diagrams/class.mmd), [veri ilişkileri](diagrams/database.mmd), [giriş sequence](diagrams/authentication-sequence.mmd), [işlem akışı](diagrams/validation-flow.mmd), [kullanım senaryoları](diagrams/use-cases.mmd). UML sınıf/sequence ve akış kaynakları hazırlanmıştır; dış renderer ile görsel doğrulama yapılmadı. ER ilişkileri Mongoose referanslarıdır; MongoDB foreign-key constraint sağlamaz. Transaction ve uygulama kontrolleri ayrıca gereklidir.
+Tarayıcı mevcut React/Query/Axios katmanını kullanır. Express oturum/rol, CSRF, giriş ve ağır iş sınırlarını uygular. Yüklemeler ayrı worker'da güvenlikten ve format stratejisinden geçer. DOCX gerçek tablo bağlamını, PDF metin katmanını; görüntü/taranmış sayfa yerel OCR'yi kullanır. Çıkarım kaynak belge ID/hash/sürümüne bağlıdır.
 
-[OOP açıklaması](oop-explanation.md) soyut sınıf, kalıtım, kapsülleme ve polimorfizmin gerçek kod karşılıklarını içerir. Güvenlik katmanları mevcut route/service/model yapısını korur; yeni final özellikleri eklenmedi.
+FINAL motoru ortak ValidationRule sözleşmesini kullanır. Onay/tamamlama, güncel politika hash'i ve kaynak karşılaştırması olmadan gerçekleşmez. Eksik OCR kaynağı MATCH değildir; gerekçeli komisyon incelemesi ve dört manuel kontrol ayrıdır.
 
-## Temel algoritma
+COMPLETED geçişi ve GoogleFormSubmission tekil işi aynı transaction içinde yazılır. Dış gönderim transaction dışında worker tarafından yapılır. Makbuz hatası belge durumunu geri almaz. GoogleFormSubmission uygulama başına tekil, requestId sabittir; leaseToken atomik iş sahipliğini sağlar. Apps Script gerçek FormResponse submit/getId işlemini ve tekrar kontrolünü uygular.
+
+Ek-17 yalnız uygun completed başvurulardan, salt okunur snapshot içinde doğrulanan verilerle üretilir. Şablon kopyasının eşlenen hücreleri değişir; dosyalar özel depolamaya yeni isimle yazılır. Daha geniş gruplar 17'lik kitaplar halinde ZIP olur.
+
+Admin raporu salt okunur cursor gruplarıyla kayıtlı raporları sınıflandırır; eski raporlar ayrı sayılır. Liste ve rapor canlı sorgudur; tek anlık transaction snapshot'ı iddia edilmez.
+
+## Gerçek kodda OOP
+
+DocumentExtractor → DocxExtractor/PdfExtractor/DocExtractor/ImageOcrExtractor kalıtım ve polimorfizmi gösterir. ExtractionService private extractor dizisini kapsüller. LocalOcr motor yaşam döngüsünü kapsüller. ValidationRule alt sınıfları aynı validate sözleşmesini uygular. InternshipApplication private durumunu transition aracılığıyla korur. Ayrıntılar [OOP notları](oop-explanation.md).
+
+## Temel algoritmalar
 
 ```text
-validate(application, student, options, manualChecks):
-  results = her ValidationRule.validate(context) sonucunu birleştir
-  days = seçilmiş çalışma günlerini say, doğrulanmış tatilleri çıkar
-  automaticPassed = aktif politikanın zorunlu kontrollerinde hata bulunmaması
-  manualPassed = dört komisyon kontrolünün de true olması
-  readyForApproval = automaticPassed AND manualPassed AND zorunlu pending yok
-  sonucu, önerileri ve dayanakları raporla
+approve_or_complete(id, requested_status):
+  admin yetkisini ve beklenen sürümü doğrula
+  güncel FINAL raporu ve güncel kaynak karşılaştırmasını ara
+  gerçek iş kurallarını yeniden hesapla
+  gerekçeli inceleme ve manuel kontrolleri denetle
+  geçerli durum geçişi değilse reddet
+  transaction:
+    optimistic sürüm koşuluyla durumu yaz
+    rapor ve audit kaydını yaz
+    requested_status == COMPLETED ise tekil gönderim işi ekle
 
-approve(application):
-  yetkiyi ve geçerli durum geçişini doğrula
-  güncel veri ve kurallarla yeniden validate et
-  güncel karşılaştırma ve gerektiğinde gerekçeli komisyon incelemesi ara
-  readyForApproval değilse reddet
-  optimistic version koşuluyla durum ve audit kaydını transaction içinde yaz
+deliver(job):
+  atomik lease ile işi sahiplen
+  başvurunun tamamlanmış ve kaynak sürümünün aynı olduğunu doğrula
+  sabit requestId ile gerçek kurum servisini çağır
+  aynı requestId + gerçek makbuz varsa SUCCESS yaz
+  aksi halde BLOCKED / PENDING tekrar / FAILED kaydet
+  başvurunun COMPLETED durumunu değiştirme
+
+export_ek17(selection):
+  tüm başvuruları snapshot içinde yetki/sürüm/FINAL/kaynak açısından denetle
+  biri uygun değilse bütün isteği reddet
+  bölüm/yıl gruplarını 17'lik parçalara ayır
+  gerçek şablon kopyalarında yalnız eşlenen hücreleri doldur
+  ayrı özel çıktı dosyasına kaydet ve yetkili isteğe indir
+
+report(filters):
+  silinmemiş eşleşen başvuruları 100'lük gruplarda oku
+  güncel politika/motor/hash raporlarını sınıflandır
+  başvuruyu eksik/hatalı kategorisinde en fazla bir kez say
+  değerlendirilmemiş kayıtları temiz sayma
+  sınır aşılırsa kısmi sonuç yerine hata ver
 ```
 
-## Sunum senaryosu
-
-1. Sentetik veriyle admin girişini, referans veri seti önizlemesini, hatalı satırların ayrılmasını ve onay sonrası bağımsız referans listesini göster. Aynı öğrenci için tekrar aktarımın eski referansı koruyup yeni sürüm eklediğini göster; hesap/parola üretilmez. [Aktarım akışı](diagrams/dataset-import-activity.mmd) günceldir.
-2. Mevcut öğrenci hesabıyla profil, Ek-16 dosyası ve yapılandırılmış alanları gönder; hatalı tarih/eksik imza durumunun raporunu göster. Yeni self-registration PHASE 2'de, referans karşılaştırması PHASE 4'te uygulanacaktır; mevcut kural raporunu üç kaynaklı karşılaştırma olarak sunma.
-3. Başka öğrenciye ait belge/başvuruya erişimin reddedildiğini göster.
-4. Admin olarak orijinal belgeyi karşılaştır, manuel kontrolleri kaydet, yeniden doğrula; uygun başvuruyu onaylayıp tamamla.
-5. Tamamlanan kaydın değiştirilemediğini, logout sonrası korunan API'nin 401 verdiğini ve çerez tercihlerini göster.
-
-Canlı API ve bileşen testleri bu akışların parçalarını doğrular; bu senaryo gerçek tarayıcıda baştan sona uygulanmış olarak raporlanmaz. Resmî Ek-16 DOCX ve yönerge PDF dosyaları teslim edilmediğinden görsel belge eşleştirmesi ve tüm kurumsal kuralların kaynakla birebir doğrulaması bekler. OCR/HTR, Google Form ve Ek-17 kapsam dışıdır.
+Sunum ve demo: [HTML](final-presentation.html), [notlar](final-presentation.md), [demo rehberi](final-demo.md). Mermaid kaynakları hazırlanmıştır; ayrıca Mermaid renderer ile görsel kabul yapılmadı. HTML/PDF sunumu ayrı kontrol edilir.

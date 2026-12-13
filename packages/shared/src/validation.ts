@@ -17,6 +17,7 @@ export interface RuleResult {
   suggestion?: string;
 }
 export interface ApplicationValidationReport {
+  validationConfigHash?: string;
   policy?: ValidationPolicy;
   policyStale?: boolean;
   engineVersion: string;

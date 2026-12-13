@@ -1,0 +1,62 @@
+import express from 'express';
+import request from 'supertest';
+import {afterEach,beforeEach,expect,it,vi} from 'vitest';
+vi.mock('../src/middleware/auth.js',async original=>({...await original<any>(),authenticate:(req:any,_res:any,next:any)=>{req.authUser={id:'0123456789abcdef01234567',role:req.headers['x-role']||'ROLE_STUDENT'};next();}}));
+vi.mock('../src/services/googleFormBridge.js',()=>({bridgeConfigured:()=>false}));
+import mongoose from 'mongoose';
+import {googleFormRoutes} from '../src/routes/googleForms.js';
+import {Application} from '../src/models/application.js';
+import {GoogleFormSubmission} from '../src/models/GoogleFormSubmission.js';
+import {AuditLog} from '../src/models/auth.js';
+const app=express();app.use(express.json());app.use(googleFormRoutes);app.use((e:any,_q:any,r:any,_n:any)=>r.status(e.status||500).json({message:e.message}));
+const id='0123456789abcdef01234568',url='https://forms.gle/synthetic';
+let record:any,job:any,session:any,appWrite:any,jobWrite:any;
+beforeEach(()=>{
+ record={_id:id,student:'0123456789abcdef01234567',version:1,formVersion:1,status:'COMPLETED'};
+ job={_id:id,status:'FAILED',sourceVersion:1};
+ session={withTransaction:async(cb:any)=>cb(),endSession:vi.fn()};
+ vi.spyOn(mongoose,'startSession').mockResolvedValue(session);
+ vi.spyOn(Application,'findOne').mockImplementation(async()=>record);
+ appWrite=vi.spyOn(Application,'updateOne').mockResolvedValue({modifiedCount:1} as any);
+ vi.spyOn(GoogleFormSubmission,'findOne').mockImplementation(()=>({session:async()=>job,select:()=>({lean:async()=>job})}) as any);
+ jobWrite=vi.spyOn(GoogleFormSubmission,'updateOne').mockResolvedValue({modifiedCount:1} as any);
+ vi.spyOn(AuditLog,'create').mockResolvedValue([] as any);
+});
+afterEach(()=>vi.restoreAllMocks());
+it('student ownership is included in the query and unavailable records return 404',async()=>{
+ record=null;const r=await request(app).get('/applications/'+id+'/google-form');
+ expect(r.status).toBe(404);expect(Application.findOne).toHaveBeenCalledWith(expect.objectContaining({student:'0123456789abcdef01234567',deletedAt:null}));
+});
+it('GET exposes no payload and never declares configured service',async()=>{
+ const r=await request(app).get('/applications/'+id+'/google-form');
+ expect(r.status).toBe(200);expect(r.body.configured).toBe(false);expect(r.headers['cache-control']).toBe('no-store');
+});
+it('student cannot retry and admin cannot change the student URL endpoint',async()=>{
+ expect((await request(app).post('/admin/applications/'+id+'/google-form/retry').send({reason:'Synthetic retry'})).status).toBe(403);
+ expect((await request(app).put('/applications/'+id+'/google-form').set('x-role','ROLE_ADMIN').send({url})).status).toBe(403);
+ expect(jobWrite).not.toHaveBeenCalled();expect(appWrite).not.toHaveBeenCalled();
+});
+it('invalid URLs do not write; a completed record is locked',async()=>{
+ expect((await request(app).put('/applications/'+id+'/google-form').send({url:'https://attacker.example/forms/a'})).status).toBe(400);
+ expect(appWrite).not.toHaveBeenCalled();appWrite.mockResolvedValue({modifiedCount:0});
+ expect((await request(app).put('/applications/'+id+'/google-form').send({url})).status).toBe(409);
+ expect(jobWrite).not.toHaveBeenCalled();
+});
+it('admin retry queues only the same job and preserves completion status',async()=>{
+ const r=await request(app).post('/admin/applications/'+id+'/google-form/retry').set('x-role','ROLE_ADMIN').send({reason:'Synthetic retry reason',url});
+ expect(r.status).toBe(202);
+ expect(jobWrite).toHaveBeenCalledWith({_id:id,status:'FAILED'},{$set:expect.objectContaining({status:'PENDING',formUrl:url})},{session});
+ expect(appWrite.mock.calls[0][1]).toEqual({$inc:{version:1}});
+});
+it.each(['SUCCESS','PENDING','SENDING'])('%s cannot be resent',async status=>{
+ job.status=status;
+ const r=await request(app).post('/admin/applications/'+id+'/google-form/retry').set('x-role','ROLE_ADMIN').send({reason:'Synthetic retry reason'});
+ expect(r.status).toBe(409);expect(jobWrite).not.toHaveBeenCalled();
+});
+it('no backfill is created and changed sources are rejected',async()=>{
+ job=null;
+ const send=()=>request(app).post('/admin/applications/'+id+'/google-form/retry').set('x-role','ROLE_ADMIN').send({reason:'Synthetic retry reason'});
+ expect((await send()).status).toBe(409);
+ job={_id:id,status:'FAILED',sourceVersion:2};
+ expect((await send()).status).toBe(409);expect(jobWrite).not.toHaveBeenCalled();
+});

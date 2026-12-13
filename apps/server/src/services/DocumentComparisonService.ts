@@ -1,3 +1,4 @@
+import {canUseExtractedField} from '@kou/shared';
 import type { ComparisonResult, ComparisonRow, ComparisonStatus, DocumentExtractionResult, SourceState } from '@kou/shared';
 
 export const studentReferenceFields: Record<string, string> = { name: 'fullName', studentNumber: 'studentNumber', identityNumber: 'identityNumber', nationality: 'nationality', department: 'department', birthDate: 'dateOfBirth', academicYear: 'academicYear', previousInternshipDays: 'previousInternshipDays', email: 'email', phone: 'phone', address: 'residenceAddress', healthStatus: 'healthCoverageStatus' };
@@ -38,11 +39,11 @@ export class DocumentComparisonService {
       const unavailable = !extraction || ['FAILED', 'EXTRACTION_UNAVAILABLE'].includes(extraction.status);
       const manualValue = manual[fieldName] ?? null, documentValue = field?.rawValue || null, referenceValue = referenceApplies ? reference?.[studentReferenceFields[fieldName]!] ?? null : null;
       const a = normalizeComparisonValue(fieldName, manualValue, manual.abroad === true);
-      const b = field?.extractionStatus === 'EXTRACTED' ? normalizeComparisonValue(fieldName, field.normalizedValue, manual.abroad === true) : null;
+      const b = field && canUseExtractedField(field) ? normalizeComparisonValue(fieldName, field.normalizedValue, manual.abroad === true) : null;
       const c = normalizeComparisonValue(fieldName, referenceValue, manual.abroad === true);
       const sources: ComparisonRow['sources'] = {
         manual: !present(manualValue) ? 'MISSING' : a === null ? 'INVALID' : 'PRESENT',
-        document: unavailable ? 'UNAVAILABLE' : values.length > 1 || field?.extractionStatus === 'AMBIGUOUS' ? 'AMBIGUOUS' : field?.extractionStatus === 'INVALID' || field?.extractionStatus === 'EXTRACTED' && b === null ? 'INVALID' : b === null ? 'MISSING' : 'PRESENT',
+        document: unavailable ? 'UNAVAILABLE' : values.length > 1 || field?.extractionStatus === 'AMBIGUOUS' || field?.extractionStatus==='LOW_CONFIDENCE' || field?.extractionStatus==='EXTRACTED'&&!canUseExtractedField(field) ? 'AMBIGUOUS' : field?.extractionStatus === 'INVALID' || field?.extractionStatus === 'EXTRACTED' && b === null ? 'INVALID' : b === null ? 'MISSING' : 'PRESENT',
         reference: !referenceApplies ? 'NOT_APPLICABLE' : referenceAmbiguous ? 'AMBIGUOUS' : !present(referenceValue) ? 'MISSING' : c === null ? 'INVALID' : 'PRESENT',
       };
       const pair = (name: 'A-B' | 'A-C' | 'B-C', left: string | null, right: string | null, states: SourceState[]): ComparisonRow['pairs'][number] => ({ pair: name, status: states.includes('NOT_APPLICABLE') ? 'NOT_APPLICABLE' : states.every(state => state === 'PRESENT') ? left === right ? 'MATCH' : 'MISMATCH' : 'UNAVAILABLE' });
@@ -53,7 +54,7 @@ export class DocumentComparisonService {
       if (sources.document === 'UNAVAILABLE') issues.push('EXTRACTION_UNAVAILABLE');
       else if (sources.document === 'MISSING' && !(optional.has(fieldName) && sources.manual === 'MISSING')) issues.push('MISSING_IN_DOCUMENT');
       if (referenceApplies && !reference && !referenceAmbiguous) issues.push('REFERENCE_NOT_FOUND');
-      if (!extraction?.templateVerified || Object.values(sources).some(state => ['INVALID', 'AMBIGUOUS'].includes(state)) || referenceApplies && sources.reference === 'MISSING') issues.push('MANUAL_REVIEW_REQUIRED');
+      if (field?.extractionStatus==='LOW_CONFIDENCE' || field?.reviewRequired || !extraction?.templateVerified || Object.values(sources).some(state => ['INVALID', 'AMBIGUOUS'].includes(state)) || referenceApplies && sources.reference === 'MISSING') issues.push('MANUAL_REVIEW_REQUIRED');
       const canMatch = pairs.filter(pair => pair.status !== 'NOT_APPLICABLE').every(pair => pair.status === 'MATCH');
       if (!issues.length && !canMatch) issues.push('MANUAL_REVIEW_REQUIRED');
       const status = issues[0] ?? 'MATCH';

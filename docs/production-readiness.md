@@ -1,6 +1,6 @@
 # Üretim işletim notları
 
-Mevcut durum: **NO-GO**. Yerel test başarısı, üretim TLS/Atlas/yedek onayı değildir. Açık engeller final güvenlik raporundadır.
+10 Aralık 2026 final durumu: **canlı kabul bekliyor**. [Güncel teslim](final-stage-7.md), [demo/kabul](final-demo.md), [Google kurulumu](../integrations/google-forms/README.md), [OCR](ocr-guide.md). Önceki güvenlik raporları tarihli kanıtlardır; yerel başarı gerçek TLS/Atlas/yedek onayı değildir.
 
 ## Dağıtım
 
@@ -15,7 +15,7 @@ Mevcut durum: **NO-GO**. Yerel test başarısı, üretim TLS/Atlas/yedek onayı 
 - `PRIVATE_STORAGE_DIR` kalıcı, mutlak ve web kökü dışında olmalı. Uygulama hesabı dışında erişimi kapat. POSIX 0700/0600 uygulanır; Windows ACL doğrulaması ayrıca gereklidir.
 - URI TLS doğrulamasını kapatamaz. JWT anahtarı güçlü ve ortamlar arasında farklı olmalı. Paylaşılmış Atlas parolasını döndür; uygulamaya yalnız kendi DB'si için gerekli yetki ver. Canlı denetimde geniş yazma yetkisi görüldü.
 
-Önce tek API instance kullan. Rate limit ve ağır iş kabul sayacı süreç içidir; yatay ölçek için ortak sayaç/kuyruk gerekir. Belge işçisi yaklaşık 10 saniye/128 MB, import işçisi 15 saniye/256 MB limitlidir; bunlar container toplam bellek kotasının yerine geçmez. İki eşzamanlı ağır iş ve kullanıcı başına bir iş sınırı vardır. Import hash işlemleri ana süreçte asenkron bcrypt kullanır; yük testiyle kapasite belirlenmelidir.
+Önce tek API instance kullan. Rate limit ve ağır iş kabul sayacı süreç içidir; yatay ölçek için ortak sayaç/kuyruk gerekir. Belge işçisi 30 saniye/128 MB, import işçisi 30 saniye/256 MB, extraction/OCR işçisi 60 saniye/256 MB JS heap limitlidir; bunlar container toplam bellek kotasının yerine geçmez. İki eşzamanlı ağır iş ve kullanıcı başına bir iş sınırı vardır. OCR native/WASM belleği JS heap kotasının dışındadır; yük testiyle toplam kapasite belirlenmelidir. Google gönderim worker zamanlayıcısı sürekli çalışan Node süreci ister; serverless ortam için ayrıca güvenli kalıcı worker/zamanlama altyapısı gerekir. Ek-17 çıktıları PRIVATE_STORAGE_DIR altındaki ek17-exports dizinine yazılır; kalıcı disk gereklidir.
 
 ## API ve gözlem
 
@@ -25,7 +25,11 @@ Loglar method/status/request ID ve sınırlı hata sınıfı içerir; URL/query,
 
 `/api/v1/health/ready` DB bağlantısında 200, bağlantı yoksa 503 döner. Dış izleme, disk kapasitesi, yedek hataları ve 5xx alarmı henüz kurulmadı. Kapanışta çalışan istekler için process-manager süreleri ayarlanmalıdır.
 
-## Kanıt komutları
+## İzole final kontrolü
+
+`node scripts/final-check.mjs` canlı bağlantı ve gönderim ayarlarını alt süreçlerde kapatır, canlı test dosyalarını dışlar, geçici özel dosya dizini kullanır ve JSON kanıt üretir. .env değiştirilmez. Production smoke sahte URI ile yalnız app modülünü yükler; index giriş noktasını çalıştırmaz ve DB bağlantısı kurmaz. Gerçek TLS sertifikası veya canlı tarayıcı kabulü değildir.
+
+## Önceki denetim komutları (otomatik çalıştırılmaz)
 
 ```powershell
 npm.cmd run typecheck

@@ -1,5 +1,5 @@
 {
-  "policy": "VIZE",
-  "validateTcChecksum": false,
+  "policy": "FINAL",
+  "validateTcChecksum": true,
   "academicPeriods": {}
 }

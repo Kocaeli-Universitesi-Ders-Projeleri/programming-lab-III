@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { applicationSchema, countInternshipDays, todayInTurkey, type ApplicationInput } from '@kou/shared';
+import { canUseExtractedField, applicationSchema, countInternshipDays, todayInTurkey, type ApplicationInput } from '@kou/shared';
 import { Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../services/api';
@@ -37,6 +37,7 @@ export function ApplicationFormPage({ admin = false }: { admin?: boolean } = {})
 function ApplicationForm({ initial, id, admin = false }: { initial: { student: { user: { name: string; email: string }; profile: Record<string, unknown> }; config: { maxDocumentMB: number }; previous?: { data: ApplicationInput; version?: number } }; id?: string; admin?: boolean }) {
   const [file, setFile] = useState<File>(); const [preview, setPreview] = useState(''); const [message, setMessage] = useState('');
   const [reading, setReading] = useState(false), [extraction, setExtraction] = useState<DocumentExtractionResponse>();
+  const currentFile=useRef(file);currentFile.current=file;
   const [reason, setReason] = useState('');
   const navigate = useNavigate(), cache = useQueryClient();
   const defaults: ApplicationInput = { name: '', studentNumber: '', identityNumber: '', nationality: '', department: '', birthDate: '', academicYear: '', semester: 'Yaz', previousInternshipDays: 0, email: '', phone: '', address: '', healthStatus: 1, startDate: '', endDate: '', submissionDate: todayInTurkey(), workingDays: [1, 2, 3, 4, 5], declaredDays: 20, companyName: '', abroad: false, serviceArea: '', companyPhone: '', fax: '', companyEmail: '', website: '', employeeCount: 1, engineerCount: 1, engineerDepartments: '', paid: false, companyAddress: '', employerName: '', employerTitle: '', employerEmail: '', employerPhone: '' };
@@ -50,15 +51,16 @@ function ApplicationForm({ initial, id, admin = false }: { initial: { student: {
   async function readDocument() {
     if (!file || reading) return;
     setReading(true); setMessage(''); setExtraction(undefined);
-    try { const body = new FormData(); body.append('file', file); setExtraction((await api.post<DocumentExtractionResponse>('/applications/extract', body, { timeout: 60000 })).data); }
-    catch (error) { setMessage((error as { response?: { data?: { message?: string } } }).response?.data?.message ?? 'Belge okunamadı. Manuel alanları doldurabilirsiniz.'); }
+    try { const body = new FormData(); body.append('file', file); const response=await api.post<DocumentExtractionResponse>('/applications/extract', body, { timeout: 90000 }); if(currentFile.current===file)setExtraction(response.data); }
+    catch (error) { if(currentFile.current===file)setMessage((error as { response?: { data?: { message?: string } } }).response?.data?.message ?? 'Belge okunamadı. Manuel alanları doldurabilirsiniz.'); }
     finally { setReading(false); }
   }
   async function useExtractedValues() {
     if (!extraction || !await confirmAction('Okunan değerleri aktar?', 'Okunabilen değerler formdaki ilgili alanların yerine yazılacak. Orijinal belge okuma sonucu değişmeyecek.')) return;
+    if(currentFile.current!==file)return;
     const numbers = ['previousInternshipDays', 'healthStatus', 'declaredDays', 'employeeCount', 'engineerCount'];
     for (const field of extraction.extractedFields) {
-      if (field.extractionStatus !== 'EXTRACTED' || field.normalizedValue === null || !(field.fieldName in defaults)) continue;
+      if (!canUseExtractedField(field) || field.normalizedValue===null || !(field.fieldName in defaults)) continue;
       const value = numbers.includes(field.fieldName) ? Number(field.normalizedValue) : ['abroad', 'paid'].includes(field.fieldName) ? field.normalizedValue === 'true' : field.normalizedValue;
       setValue(field.fieldName as keyof ApplicationInput, value, { shouldDirty: true, shouldValidate: true });
     }

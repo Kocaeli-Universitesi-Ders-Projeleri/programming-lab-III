@@ -1,0 +1,22 @@
+flowchart LR
+ UI["React / Vite / Query"] --> API["Express: session, role, CSRF, limits"]
+ API --> Atlas[("MongoDB Atlas")]
+ API --> Private[("Private documents and exports")]
+ API --> Inspect["Bounded inspection worker"]
+ Inspect --> Native["DOCX table / DOC / PDF text"]
+ Inspect --> OCR["Local tur+eng OCR / native canvas"]
+ Native --> Snapshot["Immutable document extraction"]
+ OCR --> Snapshot
+ Snapshot --> Atlas
+ API --> Compare["A-B-C comparison / fingerprint"]
+ Compare --> Gate["Current FINAL + reasoned review + manual checks"]
+ Gate --> Tx["Status transaction"]
+ Tx --> Atlas
+ Tx --> Outbox["Unique GoogleFormSubmission"]
+ Outbox --> Worker["Persistent delivery worker / lease"]
+ Worker --> Script["Institution Apps Script"]
+ Script --> Form["Real Form submit and receipt"]
+ API --> Excel["Ek-17 snapshot eligibility and template copy"]
+ Excel --> Private
+ API --> Reports["Read-only filtered reports"]
+ Reports --> Atlas

@@ -1,0 +1,20 @@
+import {afterEach,expect,it,vi} from 'vitest';
+import {cleanup,render,screen,within} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {MemoryRouter} from 'react-router-dom';
+import {ApplicationList} from './ApplicationViews';
+import {api} from '../services/api';
+vi.mock('../services/api',()=>({api:{get:vi.fn(),post:vi.fn()}}));
+vi.mock('./Auth',()=>({useAuth:()=>({user:{id:'admin',role:'ROLE_ADMIN'}})}));
+afterEach(()=>{cleanup();vi.clearAllMocks();});
+it('completed admin list selects a real row, retains its version, and clears selection on refresh',async()=>{
+ vi.mocked(api.get).mockResolvedValue({data:{total:1,pageSize:20,items:[{_id:'synthetic',number:'SYNTHETIC',version:3,status:'COMPLETED',data:{name:'Sentetik Öğrenci',studentNumber:'SYN001',department:'Yazılım Mühendisliği',startDate:'2026-07-01',endDate:'2026-07-31'},createdAt:'2026-06-01',calculatedDays:22,student:{name:'Sentetik Öğrenci'}}]}});
+ render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><MemoryRouter><ApplicationList admin completed/></MemoryRouter></QueryClientProvider>);
+ const user=userEvent.setup(),checkbox=await screen.findByRole('checkbox',{name:'Sentetik Öğrenci başvurusunu seç'});
+ await user.click(checkbox);
+ const panel=screen.getByRole('region',{name:'Ek-17 üretimi'});expect(within(panel).getByText(/1 başvuru seçili/)).toBeTruthy();
+ expect(within(panel).getByRole('textbox',{name:'Sentetik Öğrenci adı'})).toBeTruthy();
+ await user.click(screen.getByRole('button',{name:'Yenile'}));
+ expect(within(panel).getByText(/0 başvuru seçili/)).toBeTruthy();expect((checkbox as HTMLInputElement).checked).toBe(false);
+});

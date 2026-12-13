@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { validationFixture } from '../../../server/tests/fixtures/validation';
@@ -62,4 +62,37 @@ it('belge alanlarını yalnız açık onayla forma aktarır ve ham okuma değeri
   fireEvent.change(screen.getByLabelText('Ad soyad'), { target: { value: 'Düzeltilmiş Ad' } });
   expect(screen.getByText('Belgedeki Ad')).toBeDefined();
   cache.clear();
+});
+
+function setupOcrForm(){
+ vi.mocked(api.get).mockImplementation(async path=>({data:path==='/students/me'?{user:{name:'Manuel Ad',email:'test@example.test'},profile:{studentNumber:'00123'}}:{maxDocumentMB:10}}));
+ const cache=new QueryClient({defaultOptions:{queries:{retry:false}}});
+ render(<QueryClientProvider client={cache}><MemoryRouter><ApplicationFormPage/></MemoryRouter></QueryClientProvider>);
+ return cache;
+}
+const ocrResponse=()=>({status:'PARTIAL',recognitionMethod:'OCR',extractorName:'ImageOcrExtractor',extractorVersion:'1.2.0',templateVersion:'unverified',templateVerified:false,rawText:'',extractionErrors:[],fieldSources:[],extractedFields:[
+ {fieldName:'name',rawValue:'Düşük Güvenli Ad',normalizedValue:'Düşük Güvenli Ad',confidence:60,reviewRequired:true,extractionStatus:'LOW_CONFIDENCE',sourceLocation:{kind:'OCR_LINE',page:1}},
+ {fieldName:'phone',rawValue:'+905550000001',normalizedValue:'+905550000001',confidence:99,reviewRequired:false,extractionStatus:'EXTRACTED',sourceLocation:{kind:'OCR_LINE',page:1}}
+]});
+it('OCR düşük güvenli adı onayla bile aktarmaz; güvenli alan açık onayla aktarılır',async()=>{
+ const cache=setupOcrForm();await screen.findByLabelText('Ad soyad');const user=userEvent.setup();
+ vi.mocked(api.post).mockResolvedValue({data:ocrResponse()});vi.mocked(confirmAction).mockResolvedValue(true);
+ await user.upload(screen.getByLabelText('Ek-16 belgesi'),new File(['synthetic'],'first.png',{type:'image/png'}));
+ await user.click(screen.getByRole('button',{name:'Belgeden alanları oku'}));await screen.findByText('Düşük Güvenli Ad');
+ await user.click(screen.getByRole('button',{name:'Okunan değerleri forma aktar'}));
+ await vi.waitFor(()=>expect((screen.getByLabelText('Telefon (+90)') as HTMLInputElement).value).toBe('+905550000001'));
+ expect((screen.getByLabelText('Ad soyad') as HTMLInputElement).value).toBe('Manuel Ad');cache.clear();
+});
+it('aktarım onayı beklerken dosya değişirse eski OCR sonucu forma aktarılmaz',async()=>{
+ const cache=setupOcrForm();await screen.findByLabelText('Ad soyad');const user=userEvent.setup();
+ vi.mocked(api.post).mockResolvedValue({data:ocrResponse()});
+ let resolve!:(value:boolean)=>void;vi.mocked(confirmAction).mockImplementation(()=>new Promise(r=>{resolve=r;}));
+ await user.upload(screen.getByLabelText('Ek-16 belgesi'),new File(['synthetic-a'],'first.png',{type:'image/png'}));
+ await user.click(screen.getByRole('button',{name:'Belgeden alanları oku'}));await screen.findByText('Düşük Güvenli Ad');
+ await user.click(screen.getByRole('button',{name:'Okunan değerleri forma aktar'}));await vi.waitFor(()=>expect(confirmAction).toHaveBeenCalledOnce());
+ await user.upload(screen.getByLabelText('Ek-16 belgesi'),new File(['synthetic-b'],'second.png',{type:'image/png'}));
+ await act(async()=>resolve(true));
+ expect(screen.queryByText('Düşük Güvenli Ad')).toBeNull();expect(screen.queryByRole('button',{name:'Okunan değerleri forma aktar'})).toBeNull();
+ expect((screen.getByLabelText('Telefon (+90)') as HTMLInputElement).value).toBe('');
+ expect((screen.getByLabelText('Ad soyad') as HTMLInputElement).value).toBe('Manuel Ad');cache.clear();
 });

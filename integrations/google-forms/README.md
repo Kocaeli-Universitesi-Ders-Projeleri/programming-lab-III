@@ -1,0 +1,51 @@
+# Kuruma ait Google Forms gönderim servisi
+
+Bu servis bir kurumun düzenleme yetkisine sahip olduğu **tek bir gerçek Form** içindir. Öğrencinin yazdığı herhangi bir internet adresine POST yapılmaz. Backend yalnızca yapılandırılmış Apps Script adresine istek gönderir; script yalnız izin listesindeki Form URL'lerini kabul eder.
+
+Google Apps Script FormResponse.submit() gerçek yanıt oluşturur; getId() gönderilmiş yanıtın kimliğini verir. Bu kimlik ve eşleşen requestId alınmadan backend SUCCESS yazmaz. Kaynak: [Google FormResponse](https://developers.google.com/apps-script/reference/forms/form-response). ContentService sonucunun script.googleusercontent.com'a yönlenmesi desteklenir; yönlendirmede gizli token tekrar gönderilmez. Kaynak: [Google Content Service](https://developers.google.com/apps-script/guides/content).
+
+## Kurum yöneticisinin hazırlayacağı bilgiler
+
+Gerçek Form kimliği, soru kimlikleri ve seçenek değerleri sağlanmadığı için örnek kimlikler gerçekmiş gibi eklenmedi. Kurulum otomatik yapılmadı ve gerçek gönderim denenmedi.
+
+1. Kurum Form'unu düzenleyebilen hesapla bir Apps Script projesi açın ve Code.gs dosyasını ekleyin.
+2. Formda teknik başvuru kimliğini tutacak bir **metin sorusu** belirleyin. Script bu soruya başvuru ObjectId'sini yazar; aynı başvurunun yeniden gönderilmesini önlemek için bu alan gereklidir. Mevcut sorulara rastgele anlam atamayın.
+3. Script Properties bölümüne aşağıdaki değerleri girin. Token'ı kod deposuna yazmayın.
+
+| Özellik | Gerçek değer |
+|---|---|
+| BRIDGE_TOKEN | Backend ile aynı, rastgele, en az 32 karakter gizli token |
+| FORM_ID | Kurumun düzenleme yetkisi bulunan gerçek Google Form kimliği |
+| FORM_URLS_JSON | Aynı Form'a ait kabul edilen tam URL'lerin JSON dizisi; kısaltılmış ve uzun URL ayrı ayrı açıkça tanımlanır |
+| REQUEST_ID_ITEM_ID | Teknik başvuru kimliği metin sorusunun gerçek sayısal kimliği |
+| FIELD_MAP_JSON | Gerçek soru kimliğini uygulama verisi alanına eşleyen JSON nesnesi |
+
+FIELD_MAP_JSON içindeki her anahtar gerçek soru kimliğidir. Değeri örneğin data.name, data.studentNumber, data.startDate veya data.companyName olabilir. Bunlar uygulamada mevcut veri alanlarıdır; gerçek Form sorusu görülmeden eşleme seçilmez. Teknik kimlik sorusunu bu nesneye tekrar eklemeyin. Boolean değerler için nesne biçiminde path, trueValue, falseValue kullanılabilir; değerler Form'daki gerçek seçeneklerle aynı olmalıdır.
+
+Metin, paragraf, çoktan seçmeli, açılır liste, onay kutusu ve tarih soruları desteklenir. Tarih alanı YYYY-MM-DD, onay kutusu değeri dizi olmalıdır. Boş kaynak değeri, eşlenmemiş zorunlu soru veya desteklenmeyen soru türü gönderimi engeller. Uygulamadaki workingDays sayıları Form seçenekleri ile otomatik aynı kabul edilmez; dönüştürme gerekiyorsa açık eşleme ayrıca geliştirilmelidir. Dosya yükleme, grid, sınav/puan ve görsel belge gönderimi bu sürümde desteklenmez.
+
+4. Script'i kurum hesabı olarak çalışacak web uygulaması şeklinde yayınlayın. Backend sunucusunun Google oturumu bulunmadığından erişim politikası bu sunucudan isteğe izin vermelidir; kurum politikası bunu yasaklıyorsa bu yöntem kullanılamaz. Script Form erişim izinlerini kurum yöneticisi onaylamalıdır.
+5. Backend ortamına GOOGLE_FORM_BRIDGE_URL olarak HTTPS script.google.com/macros/s/.../exec adresini ve GOOGLE_FORM_BRIDGE_TOKEN değerini ekleyin. Gerçek .env bu çalışma sırasında değiştirilmedi. Yeni ortam değerleri için backend yeniden başlatılmalıdır.
+6. Önce **ayrı test Form'u ve sentetik verilerle** gerçek gönderim, Google yanıt listesinde makbuz eşleşmesi, tekrar gönderim ve ağ kesintisi kabul testlerini yapın. İzole testlerin geçmesi bu canlı kabulün yerine geçmez.
+
+## Çalıştırma ve hata yönetimi
+
+Worker apps/server/src/index.ts içinden başlar; 15 saniyede bir tek iş alır. npm run start -w @kou/server ile sürekli çalışan Node süreci gerekir. Kuyruk MongoDB'de kalıcıdır; yeniden başlatmada PENDING işler ve süresi dolan SENDING lease'leri alınır. **Vercel/serverless ortamında zamanlayıcının yaşamaya devam edeceği garanti edilmez.** Bu dağıtım için sürekli çalışan backend/worker veya ayrıca güvenli zamanlanmış iş yürütme altyapısı kurulmalıdır. Bu aşamada Vercel cron, dağıtım veya dış servis kurulumu yapılmadı.
+
+COMPLETED geçişi ile gönderim işi aynı MongoDB transaction'ına yazılır. Dış servis çağrısı transaction dışında yapılır. Uygulama başına tekil kayıt ve sabit requestId kullanılır. Worker iki dakikalık lease ile işi atomik alır; sonuç aynı leaseToken ile yazılır. Script bir kilit altında önce saklı makbuzu, sonra Form'un gerçek yanıtlarındaki teknik kimliği kontrol eder. Google gönderimi gerçekleşip yanıt veya makbuz yazımı kesilirse tekrar deneme önceki yanıtın makbuzunu geri alır.
+
+Form'un teknik kimlik yanıtlarının silinmesi/değiştirilmesi veya Script Properties'in temizlenmesi yinelenen gönderim korumasını zayıflatır. Mutlak bir dış servis transaction garantisi verilmez. Script Properties depolaması ve Apps Script çalışma/kilit kotaları vardır; büyüyen yanıt listesinde tarama maliyeti yükselir. Yüksek hacim için kurum kotası ve saklama tasarımı ayrıca değerlendirilmelidir.
+
+Geçici ağ, 429/5xx veya doğrulanamayan makbuz hataları artan beklemeyle yeniden denenir. Deneme sayısı 5'e ulaştığında sonraki geçici hata FAILED olur. Servis yoksa BLOCKED olur; yapılandırma eklenip süreç yeniden başlatılınca bu işler tekrar alınır. Eksik URL, kaynak sürümü değişimi veya kesin servis hatası otomatik başarıya çevrilmez.
+
+Admin başvuru detayında FAILED/BLOCKED işler için en az 10 karakter gerekçeyle tekrar isteyebilir; gerekli ise işin hedef URL'sini düzeltebilir. Bu işlem aynı requestId'yi korur ve yalnız kuyruğa alındığını bildirir. SUCCESS, PENDING ve SENDING tekrar başlatılamaz. Kaynak sürümü değişmiş iş ve işi bulunmayan eski tamamlanmış başvuru otomatik gönderilmez; komisyonun ayrı incelemesi gerekir. Eski kayıtlar için backfill yoktur.
+
+## API
+
+Mevcut oturum/rol, CSRF ve rate limit altyapısı kullanılır.
+
+- GET /api/v1/applications/:id/google-form: Sahibi veya admin; adres, servis yapılandırması ve güvenli gönderim özeti. Payload dönmez.
+- PUT /api/v1/applications/:id/google-form: Yalnız sahibi öğrenci, tamamlanmamış başvuru için doğrulanmış URL.
+- POST /api/v1/admin/applications/:id/google-form/retry: Yalnız admin; reason ve isteğe bağlı url. Başarılı cevap HTTP 202, kuyruk kabulüdür.
+
+Form gönderim hataları başvuruyu COMPLETED dışına düşürmez. Token veya kaynak öğrenci verileri hata/audit mesajlarına yazılmaz. SUCCESS geçmiş gönderimin makbuzla onaylandığını belirtir; servisin sonradan kapatılması bu geçmiş kaydı değiştirmez.

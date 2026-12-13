@@ -1,3 +1,4 @@
+import {LocalOcr,OCR_MAX_PAGES} from './localOcr.js';
 import yauzl from 'yauzl';
 import { XMLParser } from 'fast-xml-parser';
 import type { DocumentExtractionResult, ExtractionSegment } from '@kou/shared';
@@ -10,7 +11,14 @@ export abstract class DocumentExtractor {
 type Node = Record<string, unknown>;
 const children = (value: unknown): Node[] => Array.isArray(value) ? value as Node[] : [];
 function nodeText(nodes: Node[]): string {
-  return nodes.map(node => Object.entries(node).filter(([key]) => key !== ':@').map(([key, value]) => key === '#text' ? String(value) : key === 'br' ? '\n' : key === 'tab' ? '\t' : nodeText(children(value)) + (key === 'p' ? '\n' : '')).join('')).join('');
+  return nodes.map(node => {
+    // Word content-control checkboxes carry their state in sdtPr, not visible text.
+    if (node.sdt) {
+      const content = children(node.sdt);
+      const state = property(content.filter(n => n.sdtPr), 'checked');
+      if (state !== undefined) return ['1','true','on'].includes(state) ? '☑' : '☐';
+    }
+    return Object.entries(node).filter(([key]) => key !== ':@').map(([key, value]) => key === '#text' ? String(value) : key === 'br' ? '\n' : key === 'tab' ? '\t' : nodeText(children(value)) + (key === 'p' ? '\n' : '')).join(''); }).join('');
 }
 function property(nodes: Node[], tag: string): string | undefined {
   for (const node of nodes) for (const [key, value] of Object.entries(node)) {
@@ -67,7 +75,8 @@ export class PdfExtractor extends DocumentExtractor {
   async extract(bytes: Buffer) {
     const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
     const task = getDocument({ data: Uint8Array.from(bytes), disableFontFace: true, useSystemFonts: false, useWorkerFetch: false, useWasm: false, stopAtErrors: true, verbosity: 0, maxImageSize: 16000000 });
-    const segments: ExtractionSegment[] = [];
+    const segments: ExtractionSegment[] = [], errors:string[]=[];
+    const ocr=new LocalOcr();let ocrPages=0;
     try {
       const pdf = await task.promise;
       if (pdf.numPages > 30) throw new Error('PDF_PAGE_LIMIT');
@@ -75,14 +84,30 @@ export class PdfExtractor extends DocumentExtractor {
         const page = await pdf.getPage(pageNo), content = await page.getTextContent();
         const items = content.items.filter((item): item is import('pdfjs-dist/types/src/display/api.js').TextItem => 'str' in item).filter(item => item.str.trim());
         if (items.length > 10000) throw new Error('PDF_TEXT_LIMIT');
+        if(!items.length){
+          if(ocrPages>=OCR_MAX_PAGES){errors.push('Sayfa '+pageNo+': OCR sayfa sınırı nedeniyle manuel inceleme gerekli.');page.cleanup();continue;}
+          ocrPages++;
+          try{
+            const viewport=page.getViewport({scale:2});
+            if(viewport.width*viewport.height>12000000)throw new Error('OCR_PIXEL_LIMIT');
+            const {createCanvas}=await import('@napi-rs/canvas');
+            const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height));
+            await page.render({canvas:canvas as any,canvasContext:canvas.getContext('2d') as any,viewport}).promise;
+            segments.push(...await ocr.recognize(canvas.toBuffer('image/png'),pageNo));
+          }catch{errors.push('Sayfa '+pageNo+': OCR tamamlanamadı; manuel inceleme gerekli.');}
+          page.cleanup();continue;
+        }
         items.sort((a, b) => Math.abs(a.transform[5] - b.transform[5]) > 2 ? b.transform[5] - a.transform[5] : a.transform[4] - b.transform[4]);
         let line: typeof items = [];
         const flush = () => { if (!line.length) return; segments.push({ text: line.map(item => item.str).join('\t'), location: { kind: 'PDF_LINE', page: pageNo, x: line[0]!.transform[4], y: line[0]!.transform[5], pieces: line.map(item => ({ text: item.str, x: item.transform[4], y: item.transform[5], width: item.width, height: item.height })) } }); line = []; };
         for (const item of items) { if (line.length && Math.abs(line[0]!.transform[5] - item.transform[5]) > 2) flush(); line.push(item); } flush();
         page.cleanup();
       }
-      return extractionResult('PdfExtractor', segments);
-    } finally { await task.destroy(); }
+      const result=extractionResult('PdfExtractor', segments,errors,ocrPages?(segments.some(s=>s.location.kind==='PDF_LINE')?'MIXED':'OCR'):'TEXT_LAYER');
+      if(ocrPages)result.extractionErrors.push('OCR yalnız basılı metin yardımcısıdır; el yazısı, imza ve kaşe manuel incelenmelidir.');
+      if(errors.length&&result.status==='EXTRACTED')result.status='PARTIAL';
+      return result;
+    } finally { await ocr.close();await task.destroy(); }
   }
 }
 export class DocExtractor extends DocumentExtractor {
@@ -95,13 +120,17 @@ export class DocExtractor extends DocumentExtractor {
     return extractionResult('DocExtractor', text.split(/\r?\n|\r|\x07/).map((text, index) => ({ text, location: { kind: 'DOC_TEXT', paragraph: index + 1 } })), ['Eski DOC metninde hücre/görsel yerleşim doğrulanmadı.']);
   }
 }
-export class UnsupportedImageExtractor extends DocumentExtractor {
+export class ImageOcrExtractor extends DocumentExtractor {
   supports(mime: string) { return ['image/jpeg', 'image/png'].includes(mime); }
-  async extract(_bytes: Buffer) { const result = unavailableExtraction('Görüntü dosyası OCR olmadan okunamaz. Bilgileri manuel girin.'); result.extractorName = 'UnsupportedImageExtractor'; return result; }
+  async extract(bytes: Buffer) {
+    const ocr=new LocalOcr();
+    try{return extractionResult('ImageOcrExtractor',await ocr.recognize(bytes),['OCR yalnız basılı metin yardımcısıdır; el yazısı, imza ve kaşe manuel incelenmelidir.'],'OCR');}
+    finally{await ocr.close();}
+  }
 }
 export class ExtractionService {
   readonly #extractors: readonly DocumentExtractor[];
-  constructor(extractors: readonly DocumentExtractor[] = [new DocxExtractor(), new PdfExtractor(), new DocExtractor(), new UnsupportedImageExtractor()]) { this.#extractors = extractors; }
+  constructor(extractors: readonly DocumentExtractor[] = [new DocxExtractor(), new PdfExtractor(), new DocExtractor(), new ImageOcrExtractor()]) { this.#extractors = extractors; }
   async extract(bytes: Buffer, mime: string): Promise<DocumentExtractionResult> {
     const extractor = this.#extractors.find(extractor => extractor.supports(mime));
     if (!extractor) return unavailableExtraction('Bu biçim için otomatik okuyucu bulunamadı.');

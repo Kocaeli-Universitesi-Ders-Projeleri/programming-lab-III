@@ -1,0 +1,139 @@
+{
+  "startedAt": "2026-12-10T17:37:53.201Z",
+  "finishedAt": "2026-12-10T17:39:32.630Z",
+  "status": "PASS",
+  "node": "v22.17.1",
+  "liveAtlasTested": false,
+  "liveGoogleSubmitted": false,
+  "browserEndToEndTested": false,
+  "templateHashesBefore": {
+    "ek-16.docx": "0b74fb0940586a564418c76805e58b09cd8574e1774d775a1be527a0202004d6",
+    "ek-17.xlsx": "9644e5f9fe58c7e59927b5a47ac155ee71423500fa05dafe365297eb6aae1ed1"
+  },
+  "templateHashesAfter": {
+    "ek-16.docx": "0b74fb0940586a564418c76805e58b09cd8574e1774d775a1be527a0202004d6",
+    "ek-17.xlsx": "9644e5f9fe58c7e59927b5a47ac155ee71423500fa05dafe365297eb6aae1ed1"
+  },
+  "steps": [
+    {
+      "name": "shared-build",
+      "cwd": ".",
+      "command": [
+        "node",
+        "node_modules/typescript/bin/tsc",
+        "-p",
+        "packages/shared/tsconfig.json"
+      ],
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 1840,
+      "outputSummary": ""
+    },
+    {
+      "name": "server-build",
+      "cwd": ".",
+      "command": [
+        "node",
+        "node_modules/typescript/bin/tsc",
+        "-p",
+        "apps/server/tsconfig.json"
+      ],
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 6260,
+      "outputSummary": ""
+    },
+    {
+      "name": "server-isolated-tests",
+      "cwd": "apps/server",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--exclude",
+        "**/*.live.test.ts",
+        "--maxWorkers=2"
+      ],
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 22842,
+      "outputSummary": "{\"level\":30,\"time\":1796924297690,\"pid\":8872,\"hostname\":\"unkow\",\"req\":{\"id\":\"cff9196d-1cb0-4d29-8f16-ff19d205f035\",\"method\":\"GET\"},\"res\":{\"statusCode\":401},\"responseTime\":2,\"msg\":\"request completed\"}\n{\"level\":30,\"time\":1796924297697,\"pid\":8872,\"hostname\":\"unkow\",\"req\":{\"id\":\"28b0f917-6e2a-4378-b567-8f98ab1413d0\",\"method\":\"GET\"},\"res\":{\"statusCode\":401},\"responseTime\":2,\"msg\":\"request completed\"}\n{\"level\":30,\"time\":1796924297707,\"pid\":8872,\"hostname\":\"unkow\",\"req\":{\"id\":\"a26d8775-45fe-4d35-b37e-445c38615b34\",\"method\":\"GET\"},\"res\":{\"statusCode\":401},\"responseTime\":3,\"msg\":\"request completed\"}\n{\"level\":30,\"time\":1796924299538,\"pid\":19524,\"hostname\":\"unkow\",\"req\":{\"id\":\"202d55bb-710b-4b10-acb6-294c90391c6b\",\"method\":\"GET\"},\"res\":{\"statusCode\":200},\"responseTime\":14,\"msg\":\"request completed\"}\n{\"level\":30,\"time\":1796924299567,\"pid\":19524,\"hostname\":\"unkow\",\"req\":{\"id\":\"cc4a3e43-699a-4b82-8a7b-492da0e2ca22\",\"method\":\"PUT\"},\"res\":{\"statusCode\":401},\"responseTime\":19,\"msg\":\"request completed\"}\n{\"level\":30,\"time\":1796924301043,\"pid\":11688,\"hostname\":\"unkow\",\"req\":{\"id\":\"847ae162-94fb-4fb4-96a2-13b04599fbc1\",\"method\":\"GET\"},\"res\":{\"statusCode\":200},\"responseTime\":7,\"msg\":\"request completed\"}\n{\"level\":30,\"time\":1796924301054,\"pid\":11688,\"hostname\":\"unkow\",\"req\":{\"id\":\"b728266e-1aba-4e39-ad62-7dc6b9cb00b9\",\"method\":\"GET\"},\"res\":{\"statusCode\":503},\"err\":{\"type\":\"Error\",\"message\":\"failed with status code 503\",\"stack\":\"Error: failed with status code 503\\n    at onResFinished (D:\\\\!\\\\okul\\\\KOU\\\\projeler\\\\lab3\\\\node_modules\\\\pino-http\\\\logger.js:115:39)\\n    at ServerResponse.onResponseComplete (D:\\\\!\\\\okul\\\\KOU\\\\projeler\\\\lab3\\\\node_modules\\\\pino-http\\\\logger.js:178:14)\\n    at ServerResponse.emit (node:events:530:35)\\n    at onFinish (node:_http_outgoing:1082:10)\\n    at callback (node:internal/streams/writable:766:21)\\n    at afterWrite (node:internal/streams/writable:710:5)\\n    at afterWriteTick (node:internal/streams/writable:696:10)\\n    at processTicksAndRejections (node:internal/process/task_queues:89:21)\"},\"responseTime\":1,\"msg\":\"request errored\"}\n{\"level\":30,\"time\":1796924301063,\"pid\":11688,\"hostname\":\"unkow\",\"req\":{\"id\":\"30cf6a4b-06f1-46c9-a090-1fbf6a9fc691\",\"method\":\"GET\"},\"res\":{\"statusCode\":404},\"responseTime\":3,\"msg\":\"request completed\"}\n\n Test Files  39 passed (39)\n      Tests  214 passed | 1 skipped (215)\n   Start at  20:38:02\n   Duration  22.11s (import 57%, tests 41%, transform 1%, worker 1%)\n\n    Isolate  39 workers spawned · ~160ms startup each (spawn + environment, per file)\n             at least ~2.97s faster with isolate: false — reuses workers across files instead of one per file",
+      "tests": {
+        "passed": 214,
+        "failed": 0,
+        "skipped": 1
+      }
+    },
+    {
+      "name": "client-isolated-tests",
+      "cwd": "apps/client",
+      "command": [
+        "node",
+        "node_modules/vitest/vitest.mjs",
+        "run",
+        "--maxWorkers=1"
+      ],
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 52582,
+      "outputSummary": "RUN  v5.1.0 D:/!/okul/KOU/projeler/lab3/apps/client\n\n\n Test Files  21 passed (21)\n      Tests  46 passed (46)\n   Start at  20:38:24\n   Duration  51.83s (environment 52%, tests 28%, import 18%, transform 1%)\n\nEnvironment  jsdom was created 21 times · 25.10s total, 52% of tracked time\n             create it once per worker with pool: 'vmThreads' (keeps per-file isolation) or isolate: false (shares it across files)\n             learn more: https://vitest.dev/guide/improving-performance#test-environments",
+      "tests": {
+        "passed": 46,
+        "failed": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "name": "client-types",
+      "cwd": ".",
+      "command": [
+        "node",
+        "node_modules/typescript/bin/tsc",
+        "--noEmit",
+        "-p",
+        "apps/client/tsconfig.json"
+      ],
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 5354,
+      "outputSummary": ""
+    },
+    {
+      "name": "client-build",
+      "cwd": "apps/client",
+      "command": [
+        "node",
+        "node_modules/vite/bin/vite.js",
+        "build"
+      ],
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 8830,
+      "outputSummary": "dist/assets/Panels-C-zjSpd2.js                   392.16 kB │ gzip: 115.62 kB\ndist/assets/index-DXOsxTfj.js                    469.14 kB │ gzip: 149.93 kB\n✓ built in 8.28s\n\n../../node_modules/zod/v4/core/util.js (400:0): A comment\n\n\"// Wrapped in a `@__PURE__` IIFE: esbuild never tree-shakes a top-level initializer that contains a member access on `Number`, so the bare object literal survived into every bundle.\"\n\nin \"../../node_modules/zod/v4/core/util.js\" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues.\n../../node_modules/zod/v4/core/regexes.js (74:0): A comment\n\n\"/** Anchors a pattern source. The interpolation lives here rather than at the call site because\n * esbuild will not drop a `@__PURE__` call whose own argument interpolates a variable, but it\n * will drop `anchor(dateSource)`. Keeping it inline pinned `date` into every bundle. */\"\n\nin \"../../node_modules/zod/v4/core/regexes.js\" contains an annotation that Rollup cannot interpret due to the position of the comment. The comment will be removed to avoid issues."
+    },
+    {
+      "name": "production-smoke",
+      "cwd": ".",
+      "command": [
+        "node",
+        "scripts/production-smoke.mjs"
+      ],
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 1485,
+      "outputSummary": "{\"level\":30,\"time\":1796924372319,\"pid\":21432,\"hostname\":\"unkow\",\"req\":{\"id\":\"a0a74300-24e4-4e5b-a601-2e16de2d4b2a\",\"method\":\"GET\"},\"res\":{\"statusCode\":308},\"responseTime\":4,\"msg\":\"request completed\"}\n{\"level\":30,\"time\":1796924372334,\"pid\":21432,\"hostname\":\"unkow\",\"req\":{\"id\":\"4d3a29a3-16b0-4c47-949a-b38a0ba4776b\",\"method\":\"GET\"},\"res\":{\"statusCode\":200},\"responseTime\":5,\"msg\":\"request completed\"}\n{\"level\":30,\"time\":1796924372343,\"pid\":21432,\"hostname\":\"unkow\",\"req\":{\"id\":\"a3014d7a-bad2-4e39-b3d4-352ad8475ece\",\"method\":\"GET\"},\"res\":{\"statusCode\":200},\"responseTime\":5,\"msg\":\"request completed\"}\n{\"level\":30,\"time\":1796924372350,\"pid\":21432,\"hostname\":\"unkow\",\"req\":{\"id\":\"e133322b-8da4-411f-a141-d23d4c2e442b\",\"method\":\"GET\"},\"res\":{\"statusCode\":404},\"responseTime\":3,\"msg\":\"request completed\"}\n{\"level\":30,\"time\":1796924372373,\"pid\":21432,\"hostname\":\"unkow\",\"req\":{\"id\":\"b31d3727-de31-4f3e-81ac-5919ac70a2a5\",\"method\":\"GET\"},\"res\":{\"statusCode\":200},\"responseTime\":19,\"msg\":\"request completed\"}\n{\"level\":30,\"time\":1796924372379,\"pid\":21432,\"hostname\":\"unkow\",\"req\":{\"id\":\"39755127-815c-4dba-b6c3-d288df2c0554\",\"method\":\"GET\"},\"res\":{\"statusCode\":200},\"responseTime\":3,\"msg\":\"request completed\"}\nPRODUCTION_SMOKE {\"redirect\":true,\"html\":true,\"csp\":true,\"secureCookie\":true,\"api404\":true,\"hstsDefaultOff\":true,\"localFont\":true,\"fontLicense\":true}"
+    },
+    {
+      "name": "source-secret-scan",
+      "cwd": ".",
+      "command": [
+        "node",
+        "scripts/security-scan.mjs"
+      ],
+      "status": "PASS",
+      "exitCode": 0,
+      "durationMs": 227,
+      "outputSummary": "{\n  \"filesScanned\": 379,\n  \"literalSecretHits\": [],\n  \"envIgnoreRule\": true,\n  \"gitHistoryVerified\": false\n}"
+    }
+  ]
+}

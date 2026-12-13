@@ -1,3 +1,7 @@
+**10 Aralık 2026 — Final Aşama 5:** Yerel Türkçe/İngilizce OCR, alan güven puanları ve manuel imza/kaşe inceleme işaretleri eklendi. DOCX tablo haritası korunur; OCR görüntüsü aynı yapısal harita doğrulanmış gibi kabul edilmez. [OCR çalışma ve kalite sınırları](ocr-guide.md), [aşama test ve teslim raporu](final-stage-5.md).
+
+> **10 Aralık 2026 — Final Aşama 1 güncellemesi:** Kök dizindeki gerçek `ek-16.docx` incelendi. Üç veri tablosuna özel `kou-ek16-table-map-v1` haritası, birleşik kimlik/iletişim alanları ve açık kutucuk seçimleri eklendi. Genel etiket haritası diğer belgeler için korunur. `templateVerified:false` ve manuel komisyon incelemesi devam eder. [Güncel harita, testler ve sınırlar](final-stage-1.md). Aşağıdaki PHASE 3 metni önceki durumun tarihsel kaydıdır.
+
 # Ek-16 alan haritası — PHASE 3
 
 7 Kasım 2026. Proje kaynakları ve kullanıcı attachment klasöründe DOCX/PDF şablon arandı; gerçek Ek-16 şablonu bulunamadı. Örnek adı `20231115_c4b13_ek-16-1-a0f.docx` olan dosya mevcut kabul edilmedi. Private storage'daki kişisel belgeler şablon diye kullanılmadı.

@@ -1,0 +1,16 @@
+{
+  "synthetic": true,
+  "generatedAt": "2026-12-10T17:29:21.317Z",
+  "submissionDate": "2026-12-10",
+  "days": 21,
+  "externalWrites": false,
+  "validationReadyWithoutManualChecks": false,
+  "manualPending": 4,
+  "validationReadyWithSimulatedManualChecks": true,
+  "actualSignatureOrStampVerified": false,
+  "actualCompletedApplicationExported": false,
+  "templateVerified": false,
+  "extractionStatus": "PARTIAL",
+  "templateUnchanged": true,
+  "note": "Ek-17 örneği doğrudan sentetik veriden üretilmiştir; gerçek COMPLETED endpoint akışı veya imza/kaşe onayı değildir."
+}

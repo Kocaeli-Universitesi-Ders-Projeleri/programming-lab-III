@@ -8,7 +8,7 @@ import { ComparisonReport } from '../models/ComparisonReport.js';
 import { DocumentComparisonService } from './DocumentComparisonService.js';
 import { HttpError } from '../utils/httpError.js';
 import type { ComparisonResponse, DocumentExtractionResult } from '@kou/shared';
-const ENGINE_VERSION = '1.0.0';
+const ENGINE_VERSION = '1.1.0';
 function ordered(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
   if (Array.isArray(value)) return value.map(ordered);

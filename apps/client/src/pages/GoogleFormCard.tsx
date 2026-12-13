@@ -31,7 +31,7 @@ export function GoogleFormCard({ current }: { current?: string | null }) {
   }
   return <section className="panel mt-6">
     <h2 className="font-semibold">Staj evrakı teslim Google Form adresi</h2>
-    <p className="mt-2 text-sm leading-6 text-slate-500">Bölümün staj evrakı teslim formunun adresini girin. Belgeniz “Tamamlandı” statüsüne geçtiğinde bilgiler bu forma aktarılacaktır.</p>
+    <p className="mt-2 text-sm leading-6 text-slate-500">Bölümün staj evrakı teslim formunun adresini girin. Bu adres yeni başvurulara varsayılan olarak kopyalanır. Başvuruya ait adresi ve gerçek gönderim sonucunu başvuru detayında takip edin. Otomatik gönderim için kurum servisinin yapılandırılması gerekir.</p>
     <form onSubmit={submit} noValidate className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-end">
       <label className="flex-1 text-sm">Google Form URL'si<input aria-label="Google Form URL'si" type="url" inputMode="url" placeholder="https://docs.google.com/forms/d/e/.../viewform" value={url} onChange={e => setUrl(e.target.value)} maxLength={500} className="mt-2 block w-full rounded-lg border border-slate-300 p-3"/></label>
       <Button disabled={saving || !url.trim()}>{saving ? 'Kaydediliyor…' : 'Adresi kaydet'}</Button>

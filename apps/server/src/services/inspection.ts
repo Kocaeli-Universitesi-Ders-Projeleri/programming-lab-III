@@ -19,7 +19,7 @@ async function inspect<T>(kind: 'document' | 'import' | 'extraction', bytes: Buf
       // yauzl, and file-type) before it can inspect the first byte. Ten seconds
       // is too short on slower development machines and serverless cold starts.
       // The heavy-work admission limit and worker memory cap still bound work.
-      const timeout = kind === 'document' ? 30000 : kind === 'import' ? 30000 : 30000;
+      const timeout = kind === 'document' ? 30000 : kind === 'import' ? 30000 : 60000;
       timer = setTimeout(() => reject(new Failure(kind === 'import' ? 'Veri seti incelemesi süre sınırını aştı. Dosyanın tek sayfa ve 500 satırdan küçük olduğunu kontrol edin.' : 'Dosya incelemesi süre sınırını aştı. Daha sade veya daha küçük bir belge yükleyin.')), timeout);
       worker.once('message', message => message?.ok === true ? resolve(message.value) : reject(new Failure(typeof message?.message === 'string' ? message.message : 'Dosya okunamadı.')));
       worker.once('error', () => reject(new Failure('Dosya incelemesi tamamlanamadı.')));

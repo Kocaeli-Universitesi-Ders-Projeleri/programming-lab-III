@@ -1,3 +1,6 @@
+import {adminReportRoutes} from './routes/adminReports.js';
+import { ek17Routes } from './routes/ek17.js';
+import { googleFormRoutes } from './routes/googleForms.js';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { authRoutes } from './routes/auth.js';
@@ -36,6 +39,9 @@ app.use('/api/v1', panelRoutes);
 app.use('/api/v1', importRoutes);
 app.use('/api/v1', adminApplicationRoutes);
 app.use('/api/v1', applicationRoutes);
+app.use('/api/v1', googleFormRoutes);
+app.use('/api/v1', ek17Routes);
+app.use('/api/v1', adminReportRoutes);
 app.use('/api', (_req, res) => { res.status(404).json({ message: 'Endpoint bulunamadı.' }); });
 if (env.NODE_ENV === 'production') serveClient(app);
 app.use((_req, res) => { res.status(404).json({ message: 'Endpoint bulunamadı.' }); });
