@@ -6,7 +6,7 @@ import { ExtractionView } from './ExtractionView';
 import { ComparisonView } from './ComparisonView';
 import { AdminApplicationActions } from './AdminApplicationActions';
 import { ValidationReportView } from './ValidationReportView';
-import type { ApplicationValidationReport } from '@kou/shared';
+import type { ApplicationValidationReport, StudentNameParts } from '@kou/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -17,7 +17,7 @@ import { api } from '../services/api';
 import { Button } from '../components/ui/button';
 import { useAuth } from './Auth';
 interface Doc { _id: string; originalName: string; mime: string; size: number; createdAt: string }
-interface RecordData { testApproval?: boolean; testApprovalAllowed?: boolean; googleForm?:{status:string;sourceChanged:boolean};ocr?:{status:string;lowConfidence:number}|null; _id: string; number: string; status: ApplicationStatus; data: ApplicationInput; document: Doc; student: { name: string; email?: string }; calculatedDays: number | null; createdAt: string; version: number; documentVersion: number; manualChecks?: Record<string, boolean>; history: { _id: string; status: ApplicationStatus; note: string; at: string }[] }
+interface RecordData { confirmedName?: StudentNameParts; googleFormUrl?: string | null; testApproval?: boolean; testApprovalAllowed?: boolean; googleForm?:{status:string;sourceChanged:boolean};ocr?:{status:string;lowConfidence:number}|null; _id: string; number: string; status: ApplicationStatus; data: ApplicationInput; document: Doc; student: { name: string; email?: string }; calculatedDays: number | null; createdAt: string; version: number; documentVersion: number; manualChecks?: Record<string, boolean>; history: { _id: string; status: ApplicationStatus; note: string; at: string }[] }
 type Report = Partial<ApplicationValidationReport> & { calculatedDays: number | null; engineComplete: boolean; issues: string[]; warnings: string[] };
 export function ApplicationList({ admin = false, completed = false }: { admin?: boolean; completed?: boolean }) {
   const [status, setStatus] = useState(''), [page, setPage] = useState(1);
@@ -46,7 +46,7 @@ export function ApplicationDetail() {
     <section className="panel mt-6"><h2 className="font-semibold">Doğrulama raporu</h2>{report.isPending ? <p role="status" className="mt-3">Rapor yükleniyor…</p> : report.isError || !report.data ? <p role="alert" className="mt-3 text-danger">Rapor alınamadı.<Button onClick={() => void report.refetch()} variant="outline" className="ml-3">Tekrar dene</Button></p> : <ValidationReportView report={report.data}/>}</section>
     <ExtractionView applicationId={a._id} labels={fieldLabels}/>
     <ComparisonView applicationId={a._id} admin={admin} status={a.status} fieldLabels={fieldLabels}/>
-    <ApplicationGoogleForm id={a._id} completed={a.status==='COMPLETED'} admin={admin}/>
+    <ApplicationGoogleForm id={a._id} completed={a.status==='COMPLETED'} admin={admin} fullName={a.data.name} confirmedName={a.confirmedName}/>
     {admin&&a.status==='COMPLETED'&&<Ek17Export applications={[a]}/>}
     {admin && <AdminApplicationActions id={a._id} version={a.version}/>}
     <section className="panel mt-6"><h2 className="font-semibold">Başvuru geçmişi</h2><ol className="mt-4 divide-y divide-slate-100">{a.history.map(h => <li key={h._id} className="py-4"><div className="flex flex-wrap justify-between gap-2"><span className="text-sm font-medium">{statusLabels[h.status]}</span><time className="text-xs text-slate-400">{new Date(h.at).toLocaleString('tr-TR')}</time></div><p className="mt-2 text-sm text-slate-500">{h.note}</p></li>)}</ol></section>

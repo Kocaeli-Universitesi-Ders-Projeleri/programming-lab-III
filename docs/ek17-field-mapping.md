@@ -26,7 +26,7 @@
 
 Öğrenci numarası için bir satır sütunu bulunmaz; ek sütun açılmaz. Bölüm satır alanı değildir, belge başlığına yazılır. Başvuruda bulunan diğer Ek-16 alanlarının tümü Ek-17'ye taşınmaz.
 
-Ad/soyad uygulamada tek name alanında tutulur. Son kelimeyi soyad kabul etme gibi bir tahmin yapılmaz. Admin ayrı değerleri girer; boşluk/NFKC/Türkçe büyük-küçük harf normalizasyonu sonrasında tam adla eşleşmesi zorunludur. Bu ayrım öğrenci kaydını değiştirmez.
+Admin ayrı değerleri girer veya Google Forms gönderimi için doğrulanmış ad ve soyadı kullanır. Birleşimleri, boşluk ve Türkçe büyük-küçük harf normalizasyonu sonrasında başvurudaki tam adla eşleşmelidir.
 
 ## Üretim yöntemi
 

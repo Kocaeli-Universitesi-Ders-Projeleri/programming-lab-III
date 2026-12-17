@@ -13,6 +13,12 @@ it('does not guess name split or export an empty selection',()=>{
  rerender(<Ek17Export applications={[candidate]}/>);
  expect((screen.getByRole('textbox',{name:'Ayşe İpek Çelik adı'}) as HTMLInputElement).value).toBe('');expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(true);
 });
+it('prefills the approved name parts for Ek-17',()=>{
+ render(<Ek17Export applications={[{...candidate,confirmedName:{givenName:'Ayşe İpek',familyName:'Çelik'}}]}/>);
+ expect((screen.getByRole('textbox',{name:'Ayşe İpek Çelik adı'}) as HTMLInputElement).value).toBe('Ayşe İpek');
+ expect((screen.getByRole('textbox',{name:'Ayşe İpek Çelik soyadı'}) as HTMLInputElement).value).toBe('Çelik');
+ expect((screen.getByRole('button') as HTMLButtonElement).disabled).toBe(false);
+});
 it('rejects a different full name and submits explicit name split with current version',async()=>{
  render(<Ek17Export applications={[candidate]}/>);const user=userEvent.setup();
  vi.mocked(api.post).mockRejectedValue({response:{data:{message:'Güncel rapor gerekli.'}}});

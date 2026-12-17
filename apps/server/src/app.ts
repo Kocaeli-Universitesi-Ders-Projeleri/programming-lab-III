@@ -16,7 +16,7 @@ import { serveClient } from './services/serveClient.js';
 import { generalLimit } from './middleware/rateLimits.js';
 import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
-import { databaseStatus } from './config/database.js';
+import { DatabaseUnavailableError, databaseStatus, isDatabaseUnavailable } from './config/database.js';
 import { logger, httpLogOptions } from './config/logger.js';
 import { csrfToken, verifyCsrf } from './middleware/csrf.js';
 export const app = express();
@@ -33,7 +33,11 @@ app.get('/api/v1/health', (_req, res) => {
   const database = databaseStatus();
   res.json({ status: database === 'connected' ? 'ok' : 'degraded', service: 'KOU Staj API', database, timestamp: new Date().toISOString(), version: '0.1.0' });
 });
-app.get('/api/v1/health/ready', (_req, res) => res.status(databaseStatus() === 'connected' ? 200 : 503).json({ ready: databaseStatus() === 'connected' }));
+app.get('/api/v1/health/ready', (_req, res) => {
+  const ready = databaseStatus() === 'connected';
+  res.locals.databaseUnavailable = !ready;
+  res.status(ready ? 200 : 503).json({ ready });
+});
 app.use('/api/v1', authRoutes);
 app.use('/api/v1', panelRoutes);
 app.use('/api/v1', importRoutes);
@@ -50,7 +54,11 @@ app.use((error: unknown, req: express.Request, res: express.Response, _next: exp
   if (error instanceof HttpError) { res.status(error.status).json(error.code ? { code: error.code, message: error.message } : { message: error.message }); return; }
   const badJson = error instanceof SyntaxError && 'status' in error && error.status === 400;
   const tooLarge = error !== null && typeof error === 'object' && 'type' in error && error.type === 'entity.too.large';
-  const dbUnavailable = error instanceof Error && /MongoServerSelectionError|MongoNetworkError|server selection/i.test(error.name + ' ' + error.message);
-  if (!badJson && !tooLarge) { const e = error as { name?: unknown; code?: unknown; stack?: unknown }; req.log.error({ event: 'REQUEST_ERROR', errorType: typeof e?.name === 'string' ? e.name.replace(/[^a-zA-Z0-9_]/g, '').slice(0,60) : 'Unknown', code: typeof e?.code === 'number' ? e.code : undefined, frames: typeof e?.stack === 'string' ? e.stack.split('\n').slice(1,8).join('\n') : undefined }, 'İstek işlenemedi.'); }
-  res.status(badJson ? 400 : tooLarge ? 413 : dbUnavailable ? 503 : 500).json({ message: badJson ? 'Geçersiz JSON gövdesi.' : tooLarge ? 'İstek gövdesi çok büyük.' : dbUnavailable ? 'Veritabanı bağlantısı şu anda kullanılamıyor. Sunucu bağlantısını kontrol edip tekrar deneyin.' : 'Sunucu hatası. Destek için istek numarasını paylaşabilirsiniz.', requestId: req.id });
+  if (!badJson && !tooLarge && !(error instanceof DatabaseUnavailableError)) { const e = error as { name?: unknown; code?: unknown; stack?: unknown }; req.log.error({ event: 'REQUEST_ERROR', errorType: typeof e?.name === 'string' ? e.name.replace(/[^a-zA-Z0-9_]/g, '').slice(0,60) : 'Unknown', code: typeof e?.code === 'number' ? e.code : undefined, frames: typeof e?.stack === 'string' ? e.stack.split('\n').slice(1,8).join('\n') : undefined }, 'İstek işlenemedi.'); }
+  if (isDatabaseUnavailable(error)) {
+    res.locals.databaseUnavailable = true;
+    res.status(503).json({ code: 'DATABASE_UNAVAILABLE', message: 'Veritabanına şu anda ulaşılamıyor. Lütfen daha sonra tekrar deneyin.', requestId: req.id });
+    return;
+  }
+  res.status(badJson ? 400 : tooLarge ? 413 : 500).json({ message: badJson ? 'Geçersiz JSON gövdesi.' : tooLarge ? 'İstek gövdesi çok büyük.' : 'Sunucu hatası. Destek için istek numarasını paylaşabilirsiniz.', requestId: req.id });
 });

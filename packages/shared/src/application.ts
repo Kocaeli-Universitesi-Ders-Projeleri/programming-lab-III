@@ -16,3 +16,17 @@ export const applicationSchema = z.object({
   companyNeighborhood: optionalText.optional(), companyStreet: optionalText.optional(), companyBuildingNumber: optionalText.optional(), companyApartmentNumber: optionalText.optional(), companyDistrict: optionalText.optional(), companyCity: optionalText.optional(),
 }).refine(v => dateValue(v.endDate) >= dateValue(v.startDate), { path: ['endDate'], message: 'Bitiş, başlangıçtan önce olamaz.' }).refine(v => dateValue(v.endDate) - dateValue(v.startDate) <= 366 * 86400000, { path: ['endDate'], message: 'Tarih aralığı en fazla 367 gün olabilir.' });
 export type ApplicationInput = z.infer<typeof applicationSchema>;
+
+export const studentNamePartsSchema = z.object({ givenName: text, familyName: text }).strict();
+export type StudentNameParts = z.infer<typeof studentNamePartsSchema>;
+export function matchesStudentName(fullName: string | undefined, parts?: StudentNameParts | null): parts is StudentNameParts {
+  if (typeof fullName !== 'string' || !parts?.givenName?.trim() || !parts.familyName?.trim()) return false;
+  const normalize = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleUpperCase('tr-TR');
+  return normalize(fullName) === normalize(parts.givenName + ' ' + parts.familyName);
+}
+export function internshipIdentity(data: Pick<ApplicationInput, 'identityNumber' | 'nationality'>) {
+  return data.identityNumber.startsWith('99') ? data.identityNumber + '\n' + data.nationality : data.identityNumber;
+}
+export function internshipCompany(data: Pick<ApplicationInput, 'companyName' | 'companyAddress'>) {
+  return data.companyName + '\n' + data.companyAddress;
+}

@@ -27,7 +27,7 @@ afterEach(()=>{
 async function setup(status='APPROVED'){
  const options=await loadValidationOptions();
  const report={policy:'FINAL',engineVersion:ENGINE_VERSION,engineComplete:true,readyForApproval:true,validationConfigHash:validationConfigHash(options),issues:[],pending:[]};
- const record={_id:id,status,student:id,version:1,formVersion:1,manualChecks:{},data:{}};
+ const record={_id:id,status,student:id,version:1,formVersion:1,manualChecks:{},data:{name:'Sentetik İpek Öğrenci'}};
  const session={withTransaction:async(cb:any)=>cb(),endSession:async()=>{}};
  vi.spyOn(Application,'findOne').mockResolvedValue(record as any);
  vi.spyOn(ValidationReport,'findOne').mockReturnValue({session:()=>({lean:async()=>report})} as any);
@@ -55,6 +55,19 @@ it.each([['UNDER_REVIEW', 'APPROVED'], ['APPROVED', 'COMPLETED']])('completion f
 it('repeated completion cannot enqueue another job',async()=>{
  await setup('COMPLETED');const r=await request(app).patch('/admin/applications/'+id+'/status').send({status:'COMPLETED'});
  expect(r.status).toBe(409);expect(enqueueGoogleForm).not.toHaveBeenCalled();
+});
+it('saves the confirmed name parts in the completion transaction and rejects mismatched names',async()=>{
+ const {session}=await setup('UNDER_REVIEW');
+ const endpoint='/admin/applications/'+id+'/status';
+ const confirmedName={givenName:'Sentetik İpek',familyName:'Öğrenci'};
+ const rejected=await request(app).patch(endpoint).send({status:'APPROVED',confirmedName:{...confirmedName,familyName:'Farklı'}});
+ expect(rejected.status).toBe(400);
+ expect(Application.updateOne).not.toHaveBeenCalled();
+ const accepted=await request(app).patch(endpoint).send({status:'APPROVED',confirmedName});
+ expect(accepted.status).toBe(200);
+ expect(Application.updateOne).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({
+   $set:expect.objectContaining({status:'COMPLETED',confirmedName}),
+ }),{session});
 });
 it.each(['UNDER_REVIEW', 'INVALID'])('test completion from %s saves the failing report and skips real delivery', async status => {
  const {session,saveAudit} = await setup(status);

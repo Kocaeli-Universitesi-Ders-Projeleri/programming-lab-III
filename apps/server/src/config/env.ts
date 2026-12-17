@@ -4,6 +4,24 @@ import { z } from 'zod';
 import { isIP } from 'node:net';
 import { isAbsolute } from 'node:path';
 config({ path: fileURLToPath(new URL('../../../../.env', import.meta.url)) });
+
+function validMongoUri(value: string, production: boolean): boolean {
+  try {
+    const url = new URL(value);
+    if (value.startsWith('mongodb://')) {
+      return !production && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    }
+    if (!value.startsWith('mongodb+srv://')) return false;
+    return ![...url.searchParams].some(([key, option]) => {
+      const setting = option.toLowerCase();
+      return (/^(tls|ssl)$/i.test(key) && setting === 'false')
+        || (/^(tlsAllowInvalidCertificates|tlsAllowInvalidHostnames|tlsInsecure)$/i.test(key) && setting === 'true');
+    });
+  } catch {
+    return false;
+  }
+}
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   TRUSTED_PROXY_CIDRS: z.string().default('').refine(value => !value || value.split(',').every(part => { const [address, prefix] = part.trim().split('/'); const family = isIP(address); return family && (prefix === undefined || /^\d+$/.test(prefix) && +prefix > 0 && +prefix <= (family === 4 ? 32 : 128)); }), 'Proxy ayarı açık IP veya CIDR listesi olmalı.'),
@@ -18,6 +36,19 @@ const schema = z.object({
   GOOGLE_FORM_BRIDGE_TOKEN: z.string().default(''),
   GOOGLE_VISION_OCR_API_KEY: z.string().trim().default(''),
   ALLOW_TEST_APPROVALS: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
-  MONGODB_URI: z.string().default('').refine(v => { if (!v) return true; if (!v.startsWith('mongodb+srv://')) return false; try { const u = new URL(v); return ![...u.searchParams].some(([k, val]) => /^(tls|ssl)$/i.test(k) && val === 'false' || /^(tlsAllowInvalidCertificates|tlsAllowInvalidHostnames|tlsInsecure)$/i.test(k) && val === 'true'); } catch { return false; } }, 'MongoDB Atlas bağlantısı TLS ve sertifika doğrulamasını devre dışı bırakamaz.'),
-}).superRefine((v, ctx) => { if (v.NODE_ENV === 'production') { if (!v.CLIENT_ORIGIN.startsWith('https://')) ctx.addIssue({ code: 'custom', path: ['CLIENT_ORIGIN'], message: 'Production frontend origin HTTPS olmalı.' }); if (!v.MONGODB_URI) ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message: 'Production Atlas bağlantısı zorunludur.' }); } });
+  MONGODB_URI: z.string().default(''),
+}).superRefine((values, ctx) => {
+  const production = values.NODE_ENV === 'production';
+  if (production && !values.CLIENT_ORIGIN.startsWith('https://')) {
+    ctx.addIssue({ code: 'custom', path: ['CLIENT_ORIGIN'], message: 'Production frontend origin HTTPS olmalı.' });
+  }
+  if (production && !values.MONGODB_URI) {
+    ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message: 'Production Atlas bağlantısı zorunludur.' });
+  } else if (values.MONGODB_URI && !validMongoUri(values.MONGODB_URI, production)) {
+    const message = production
+      ? 'Production için TLS ve sertifika doğrulaması açık bir Atlas bağlantısı gerekli.'
+      : 'TLS doğrulamalı bir Atlas adresi veya bu bilgisayara ait bir MongoDB adresi gerekli.';
+    ctx.addIssue({ code: 'custom', path: ['MONGODB_URI'], message });
+  }
+});
 export const env = schema.parse(process.env);

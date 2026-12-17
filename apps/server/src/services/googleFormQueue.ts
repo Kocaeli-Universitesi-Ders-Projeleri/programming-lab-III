@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import mongoose, { type ClientSession } from 'mongoose';
+import { internshipCompany, internshipIdentity, matchesStudentName } from '@kou/shared';
 import { GoogleFormSubmission } from '../models/GoogleFormSubmission.js';
 import { Application } from '../models/application.js';
 import { AuditLog } from '../models/auth.js';
@@ -24,12 +25,22 @@ export async function processGoogleFormOnce(){
  let status='FAILED',error:string|undefined,receipt:string|undefined;
  let retry=false;
  try{
-  const record=await Application.findOne({_id:job.application,deletedAt:null,status:'COMPLETED'}).select('formVersion testApproval').lean();
+  const record=await Application.findOne({_id:job.application,deletedAt:null,status:'COMPLETED'}).select('formVersion testApproval calculatedDays confirmedName').lean();
   if(!record)throw new FormDeliveryError('APPLICATION_NOT_COMPLETED');
   if(record.testApproval)throw new FormDeliveryError('TEST_APPLICATION');
   if((record.formVersion??1)!==job.sourceVersion)throw new FormDeliveryError('SOURCE_CHANGED');
   if(!job.formUrl)throw new FormDeliveryError('FORM_URL_REQUIRED');
-  receipt=await deliverGoogleForm({requestId:job.requestId,formUrl:job.formUrl,data:job.payload});
+  const data = job.payload;
+  const confirmedName = matchesStudentName(data.name, record.confirmedName) ? record.confirmedName : undefined;
+  receipt=await deliverGoogleForm({requestId:job.requestId,formUrl:job.formUrl,data:{
+    ...data,
+    givenName: confirmedName?.givenName ?? null,
+    familyName: confirmedName?.familyName ?? null,
+    calculatedDays: record.calculatedDays ?? null,
+    identityAndNationality: typeof data.identityNumber === 'string' && (!data.identityNumber.startsWith('99') || data.nationality) ? internshipIdentity(data) : null,
+    companyNameAndAddress: data.companyName && data.companyAddress ? internshipCompany(data) : null,
+    absenceDays: null,
+  }});
   status='SUCCESS';
  }catch(e){
   error=e instanceof FormDeliveryError?e.code:'DELIVERY_FAILED';

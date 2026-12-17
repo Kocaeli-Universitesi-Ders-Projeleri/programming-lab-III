@@ -9,4 +9,12 @@ describe('Oturum güvenliği', () => {
   });
   it('boş giriş formunu reddeder', async () => { expect((await request(app).post('/api/v1/auth/login').send({})).status).toBe(400); });
   it('farklı origin üzerinden yazmayı reddeder', async () => { expect((await request(app).post('/api/v1/auth/login').set('Origin', 'https://invalid.example').send({})).status).toBe(403); });
+  it.each([
+    { path: 'login', body: { identifier: 'test@example.test', password: 'Test-password-123' } },
+    { path: 'register', body: { name: 'Test Öğrenci', studentNumber: '00123', email: 'test@example.test', password: 'Test-password-123', confirmPassword: 'Test-password-123' } },
+  ])('veritabanı bağlı değilken $path isteğine beklemeden 503 döndürür', async ({ path, body }) => {
+    const response = await request(app).post(`/api/v1/auth/${path}`).send(body).timeout({ deadline: 2000 });
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({ code: 'DATABASE_UNAVAILABLE', requestId: response.headers['x-request-id'] });
+  });
 });

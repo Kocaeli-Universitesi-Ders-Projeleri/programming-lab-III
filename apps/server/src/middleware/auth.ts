@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { Session, User } from '../models/auth.js';
 import { env } from '../config/env.js';
+import { requireDatabase } from '../config/database.js';
 import { z } from 'zod';
 const claims = z.object({ sub: z.string().regex(/^[a-f\d]{24}$/i), jti: z.string().regex(/^[a-f\d]{24}$/i) });
 export interface AuthUser { id: string; name: string; username: string; email: string; role: string }
@@ -15,6 +16,7 @@ export async function authenticate(req: Request, res: Response, next: NextFuncti
   const parsed = claims.safeParse(payload);
   if (!parsed.success) { res.status(401).json({ message: 'Oturum bilgisi geçersiz.' }); return; }
   try {
+    requireDatabase();
     const session = await Session.findOne({ _id: parsed.data.jti, user: parsed.data.sub, expiresAt: { $gt: new Date() } });
     const user = session && await User.findById(session.user);
     if (!user || user.active === false) { res.status(401).json({ message: 'Oturum sonlandırılmış.' }); return; }

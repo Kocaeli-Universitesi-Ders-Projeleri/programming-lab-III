@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import mongoose from 'mongoose';
-import { googleFormUrlSchema } from '@kou/shared';
+import { googleFormUrlSchema, matchesStudentName, studentNamePartsSchema } from '@kou/shared';
 import { authenticate,authorize } from '../middleware/auth.js';
 import { adminWriteLimit,userLimit } from '../middleware/rateLimits.js';
 import { objectIdSchema } from '../middleware/requestValidation.js';
@@ -35,13 +35,15 @@ googleFormRoutes.put('/applications/:id/google-form',authorize('ROLE_STUDENT'),u
  res.json({url:parsed.data.url});
 });
 googleFormRoutes.post('/admin/applications/:id/google-form/retry',async(req,res)=>{
- const input=z.object({reason:z.string().trim().min(10).max(1000),url:googleFormUrlSchema.shape.url.optional()}).strict().safeParse(req.body);
+ const input=z.object({reason:z.string().trim().min(10).max(1000),url:googleFormUrlSchema.shape.url.optional(),confirmedName:studentNamePartsSchema.optional()}).strict().safeParse(req.body);
  if(!input.success)throw new HttpError(400,'En az 10 karakter gerekçe ve gerekiyorsa geçerli URL girin.');
  const record=await accessible(req);if(record.status!=='COMPLETED')throw new HttpError(409,'Başvuru tamamlanmış olmalıdır.');
  if(record.testApproval)throw new HttpError(409,'Test başvuruları Google Form’a gönderilmez.');
+ const { confirmedName } = input.data;
+ if (confirmedName && !matchesStudentName(record.data.name, confirmedName)) throw new HttpError(400, 'Ad ve soyad, başvurudaki tam adla eşleşmelidir.');
  const session=await mongoose.startSession();
  try{await session.withTransaction(async()=>{
- const locked=await Application.updateOne({_id:record._id,deletedAt:null,status:'COMPLETED',version:record.version},{$inc:{version:1}},{session});
+ const locked=await Application.updateOne({_id:record._id,deletedAt:null,status:'COMPLETED',version:record.version},{$inc:{version:1},...(confirmedName?{$set:{confirmedName}}:{})},{session});
  if(!locked.modifiedCount)throw new HttpError(409,'Başvuru değişmiş; yeniden açın.');
  const job=await GoogleFormSubmission.findOne({application:record._id}).session(session);
  if(!job)throw new HttpError(409,'Eski başvuru için gönderim işi yok; otomatik geçmiş aktarımı yapılmaz.');

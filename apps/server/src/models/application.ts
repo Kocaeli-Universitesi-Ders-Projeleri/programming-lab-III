@@ -11,6 +11,7 @@ export const Application = model('InternshipApplication', new Schema({
   formVersion: { type: Number, default: 1 },
   documentVersion: { type: Number, default: 1 },
   googleFormUrl: { type: String, default: null },
+  confirmedName: new Schema({ givenName: { type: String, required: true }, familyName: { type: String, required: true } }, { _id: false }),
   manualChecks: { type: Schema.Types.Mixed, default: null },
   deletedAt: { type: Date, default: null, index: true },
   deletedBy: { type: Schema.Types.ObjectId, ref: 'User' },

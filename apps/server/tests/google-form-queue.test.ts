@@ -37,6 +37,24 @@ it('servis yoksa BLOCKED, başvuru COMPLETED kalır',async()=>{
  const state=vi.spyOn(Application,'updateOne');await processGoogleFormOnce();
  expect(update.mock.calls[0][1].$set.status).toBe('BLOCKED');expect(state).not.toHaveBeenCalled();
 });
+it('adds the completed Ek-17 values and student contacts to an existing queued snapshot',async()=>{
+ job.payload={
+   name:'Sentetik İpek Öğrenci',studentNumber:'00123456',phone:'+905550000001',email:'student@example.test',
+   identityNumber:'99000000001',nationality:'Almanya',companyName:'Örnek İşletme',companyAddress:'Örnek Sokak',
+   birthDate:'2003-05-09',startDate:'2027-07-01',endDate:'2027-07-30',healthStatus:3,abroad:false,declaredDays:24,
+ };
+ vi.spyOn(Application,'findOne').mockReturnValue({select:()=>({lean:async()=>({
+   formVersion:1,calculatedDays:22,confirmedName:{givenName:'Sentetik İpek',familyName:'Öğrenci'},
+ })})} as any);
+ vi.mocked(deliverGoogleForm).mockResolvedValue('receipt');
+ await processGoogleFormOnce();
+ expect(deliverGoogleForm).toHaveBeenCalledWith({
+   requestId:job.requestId,formUrl:job.formUrl,data:{
+     ...job.payload,givenName:'Sentetik İpek',familyName:'Öğrenci',calculatedDays:22,
+     identityAndNationality:'99000000001\nAlmanya',companyNameAndAddress:'Örnek İşletme\nÖrnek Sokak',absenceDays:null,
+   },
+ });
+});
 it('ağ hatası ertelenir, beşinci hatada FAILED olur',async()=>{
  vi.mocked(deliverGoogleForm).mockRejectedValue(new FormDeliveryError('NETWORK_OR_TIMEOUT',true));await processGoogleFormOnce();
  expect(update.mock.calls[0][1].$set).toMatchObject({status:'PENDING',nextAttemptAt:expect.any(Date)});

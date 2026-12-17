@@ -29,10 +29,13 @@ function doPost(e) {
   answered[String(idItem.getId())]=true;
   Object.keys(mapping).forEach(function(id){
    if(id===String(idItem.getId()))throw new Error('MAPPING_MISSING');
-   var spec=mapping[id],path=typeof spec==='string'?spec:spec.path;
+   var spec=mapping[id],path=typeof spec==='string'?spec:spec&&spec.path;
    if(typeof path!=='string'||!/^data\.[A-Za-z][A-Za-z0-9]*$/.test(path))throw new Error('MAPPING_MISSING');
    var value=body.data&&body.data[path.slice(5)];
-   if(value===undefined||value===null||value==='')throw new Error('REQUIRED_FIELD_MISSING');
+   if(value===undefined||value===null||value===''){
+    if(typeof spec==='object'&&spec.optional===true)return;
+    throw new Error('REQUIRED_FIELD_MISSING');
+   }
    if(typeof value==='boolean'&&typeof spec==='object')value=value?spec.trueValue:spec.falseValue;
    if(value===undefined)throw new Error('MAPPING_MISSING');
    var item=form.getItemById(Number(id)),concrete=answerableItem_(item);

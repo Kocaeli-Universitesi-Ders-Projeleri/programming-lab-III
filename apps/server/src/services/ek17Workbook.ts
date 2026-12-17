@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { createHash } from 'node:crypto';
-import type { ApplicationInput } from '@kou/shared';
+import { internshipCompany, internshipIdentity, matchesStudentName, type ApplicationInput } from '@kou/shared';
 import { HttpError } from '../utils/httpError.js';
 
 export const EK17_TEMPLATE_SHA256 = '9644e5f9fe58c7e59927b5a47ac155ee71423500fa05dafe365297eb6aae1ed1';
@@ -8,7 +8,6 @@ export const EK17_CAPACITY = 17;
 export interface Ek17Row { id: string; data: ApplicationInput; calculatedDays: number; givenName: string; familyName: string; testApproval?: boolean }
 export interface Ek17File { name: string; bytes: Buffer }
 const sheetPath = 'xl/worksheets/sheet1.xml';
-const normalized = (s:string) => s.normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleUpperCase('tr-TR');
 function text(value:string) {
   if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/u.test(value)) throw new HttpError(409,'Excel ile uyumsuz metin karakteri bulundu.');
   return value.replace(/_x([a-f\d]{4})_/gi,'_x005F_x$1_').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
@@ -67,7 +66,7 @@ function excelDate(value:string) {
   return (date.getTime()-Date.UTC(1899,11,30))/86400000;
 }
 export function verifyEk17Row(row:Ek17Row) {
-  if(!row.givenName.trim()||!row.familyName.trim()||normalized(row.givenName+' '+row.familyName)!==normalized(row.data.name))throw new HttpError(409,'Ad ve soyad ayrımı doğrulanmış tam adla aynı olmalıdır.');
+  if (!matchesStudentName(row.data.name, row)) throw new HttpError(409,'Ad ve soyad ayrımı doğrulanmış tam adla aynı olmalıdır.');
   if(!row.data.department.trim()||!/^\d{4}-\d{4}$/.test(row.data.academicYear)||!Number.isFinite(row.calculatedDays)||row.calculatedDays<=0)throw new HttpError(409,'Ek-17 bölüm, öğretim yılı veya doğrulanmış gün bilgisi eksik.');
 }
 export async function renderEk17(template:Buffer, rows:Ek17Row[]):Promise<Buffer> {
@@ -90,8 +89,8 @@ export async function renderEk17(template:Buffer, rows:Ek17Row[]):Promise<Buffer
   rows.forEach((r,index)=>{
     const n=index+6,d=r.data;
     const foreignIdentity = d.identityNumber.startsWith('99');
-    const identity = foreignIdentity ? d.identityNumber + '\n' + d.nationality : d.identityNumber;
-    const company = d.companyName + '\n' + d.companyAddress;
+    const identity = internshipIdentity(d);
+    const company = internshipCompany(d);
     const givenName = r.givenName.trim(), familyName = r.familyName.trim();
     const values:Record<string,string|number>={C:givenName,D:familyName,E:identity,F:excelDate(d.birthDate),G:String(d.healthStatus),H:excelDate(d.startDate),I:excelDate(d.endDate),J:r.calculatedDays,L:d.abroad?'E':'H',M:company};
     // Reuse the template's wrapped text styles, including its first-row border.

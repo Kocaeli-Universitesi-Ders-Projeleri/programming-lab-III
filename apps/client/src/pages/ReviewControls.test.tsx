@@ -8,7 +8,7 @@ vi.mock('../services/api', () => ({ api: { post: vi.fn(), patch: vi.fn() } }));
 vi.mock('../components/confirm', () => ({ confirmAction: vi.fn() }));
 import { confirmAction } from '../components/confirm';
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); });
-function renderControls(ready = false, testApprovalAllowed = false) { const cache = new QueryClient(); render(<QueryClientProvider client={cache}><ReviewControls application={{ _id: 'test', status: 'UNDER_REVIEW', testApprovalAllowed, manualChecks: ready ? { employerSignature: true, employerStamp: true, studentApprovalEmpty: true, advisorApprovalEmpty: true } : undefined }} report={{ engineComplete: true, readyForApproval: ready }}/></QueryClientProvider>); return cache; }
+function renderControls(ready = false, testApprovalAllowed = false, googleFormUrl?: string) { const cache = new QueryClient(); render(<QueryClientProvider client={cache}><ReviewControls application={{ _id: 'test', status: 'UNDER_REVIEW', testApprovalAllowed, googleFormUrl, data:{name:'Sentetik İpek Öğrenci'}, manualChecks: ready ? { employerSignature: true, employerStamp: true, studentApprovalEmpty: true, advisorApprovalEmpty: true } : undefined }} report={{ engineComplete: true, readyForApproval: ready }}/></QueryClientProvider>); return cache; }
 it('rapor hazır değilse onay endpointini çağırmaz', async () => { renderControls(); const button = screen.getByRole('button', { name: 'Başvuruyu onayla ve tamamla' }); expect((button as HTMLButtonElement).disabled).toBe(true); await userEvent.setup().click(button); expect(api.patch).not.toHaveBeenCalled(); });
 it('kısmi manuel incelemede işaretlenmeyenleri false gönderir', async () => {
   vi.mocked(api.post).mockResolvedValue({ data: {} }); renderControls(); const user = userEvent.setup();
@@ -30,4 +30,18 @@ it('hatalı raporu yalnız gerekçeli test işlemiyle tamamlar', async () => {
   await user.type(screen.getByRole('textbox', {name:'Test onayı gerekçesi'}), 'Sentetik veri testi');
   await user.click(button);
   await vi.waitFor(() => expect(api.patch).toHaveBeenCalledWith('/admin/applications/test/status', { status: 'APPROVED', note: 'Sentetik veri testi', testApproval: true }, expect.anything()));
+});
+it('Google Form adresi varsa onayda başvuruyla eşleşen ad ve soyadı gönderir',async()=>{
+ renderControls(true,false,'https://forms.gle/synthetic');
+ vi.mocked(confirmAction).mockResolvedValue(true);
+ vi.mocked(api.patch).mockResolvedValue({data:{status:'COMPLETED'}});
+ const button=screen.getByRole('button',{name:'Başvuruyu onayla ve tamamla'}) as HTMLButtonElement;
+ expect(button.disabled).toBe(true);
+ const user=userEvent.setup();
+ await user.type(screen.getByRole('textbox',{name:'Öğrencinin adı'}),'Sentetik İpek');
+ await user.type(screen.getByRole('textbox',{name:'Öğrencinin soyadı'}),'Öğrenci');
+ await user.click(button);
+ expect(api.patch).toHaveBeenCalledWith('/admin/applications/test/status',{
+  status:'APPROVED',note:'',confirmedName:{givenName:'Sentetik İpek',familyName:'Öğrenci'},
+ },expect.anything());
 });

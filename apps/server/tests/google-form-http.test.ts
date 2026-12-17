@@ -48,6 +48,14 @@ it('admin retry queues only the same job and preserves completion status',async(
  expect(jobWrite).toHaveBeenCalledWith({_id:id,status:'FAILED'},{$set:expect.objectContaining({status:'PENDING',formUrl:url})},{session});
  expect(appWrite.mock.calls[0][1]).toEqual({$inc:{version:1}});
 });
+it('admin retry can supply matching name parts for an older completed application',async()=>{
+ record.data={name:'Sentetik İpek Öğrenci'};
+ const confirmedName={givenName:'Sentetik İpek',familyName:'Öğrenci'};
+ const r=await request(app).post('/admin/applications/'+id+'/google-form/retry').set('x-role','ROLE_ADMIN').send({reason:'Synthetic retry reason',confirmedName});
+ expect(r.status).toBe(202);
+ expect(appWrite).toHaveBeenCalledWith(expect.objectContaining({status:'COMPLETED'}),{$inc:{version:1},$set:{confirmedName}},{session});
+ expect(jobWrite).toHaveBeenCalledWith({_id:id,status:'FAILED'},{$set:expect.objectContaining({status:'PENDING'})},{session});
+});
 it.each(['SUCCESS','PENDING','SENDING'])('%s cannot be resent',async status=>{
  job.status=status;
  const r=await request(app).post('/admin/applications/'+id+'/google-form/retry').set('x-role','ROLE_ADMIN').send({reason:'Synthetic retry reason'});

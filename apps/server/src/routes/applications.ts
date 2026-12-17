@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import mongoose from 'mongoose';
 import { z } from 'zod';
-import { applicationSchema, countInternshipDays, InternshipApplication, todayInTurkey, type ApplicationStatus } from '@kou/shared';
+import { applicationSchema, countInternshipDays, InternshipApplication, matchesStudentName, studentNamePartsSchema, todayInTurkey, type ApplicationStatus } from '@kou/shared';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { env } from '../config/env.js';
 import { Application, Document, ValidationReport } from '../models/application.js';
@@ -122,7 +122,7 @@ async function list(req: Request, res: import('express').Response) {
   const [result]=await Application.aggregate([{$match:filter},...googleFormFilterStages(q.googleFormStatus),{$facet:{items:[{$sort:{createdAt:-1,_id:-1}},{$skip:(q.page-1)*10},{$limit:10},{$project:{_id:1}}],total:[{$count:'count'}]}}]).option({maxTimeMS:10000});
   ids=result?.items.map((a:any)=>a._id)??[];total=result?.total[0]?.count??0;
  }else total=await Application.countDocuments(filter);
- const items=await Application.find(ids?{...filter,_id:{$in:ids}}:filter).select('number status testApproval version formVersion documentVersion data.name data.academicYear data.startDate data.endDate data.studentNumber data.department calculatedDays createdAt student document').populate('document','originalName mime size createdAt').populate('student','name').sort({createdAt:-1,_id:-1}).skip(ids?0:(q.page-1)*10).limit(10).lean();
+ const items=await Application.find(ids?{...filter,_id:{$in:ids}}:filter).select('number status testApproval version formVersion documentVersion data.name data.academicYear data.startDate data.endDate data.studentNumber data.department calculatedDays createdAt student document' + (admin ? ' confirmedName' : '')).populate('document','originalName mime size createdAt').populate('student','name').sort({createdAt:-1,_id:-1}).skip(ids?0:(q.page-1)*10).limit(10).lean();
  res.setHeader('Cache-Control','no-store');
  res.json({items:admin?await applicationListSummaries(items):items,total,page:q.page,pageSize:10});
 }
@@ -196,13 +196,16 @@ applicationRoutes.get('/documents/:id/download', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store'); res.attachment(document.originalName); res.type(document.mime); res.send(bytes);
 });
 applicationRoutes.patch('/admin/applications/:id/status', adminOnly, async (req, res) => {
-  const input = z.object({ status: z.enum(['UNDER_REVIEW', 'INVALID', 'APPROVED', 'COMPLETED']), note: z.string().trim().max(1000).default(''), testApproval: z.boolean().default(false) }).safeParse(req.body);
+  const input = z.object({ status: z.enum(['UNDER_REVIEW', 'INVALID', 'APPROVED', 'COMPLETED']), note: z.string().trim().max(1000).default(''), testApproval: z.boolean().default(false), confirmedName: studentNamePartsSchema.optional() }).safeParse(req.body);
   if (!input.success || (input.data.status === 'INVALID' && !input.data.note)) throw new HttpError(400, 'Geçerli durum ve düzeltme gerekçesi girin.');
-  const { status, note, testApproval } = input.data;
+  const { status, note, testApproval, confirmedName } = input.data;
   const completes = status === 'APPROVED' || status === 'COMPLETED';
   if (testApproval && !canUseTestApproval(env.ALLOW_TEST_APPROVALS, env.NODE_ENV)) throw new HttpError(403, 'Bu ortamda test onayı kapalı.');
   if (testApproval && (!completes || !note)) throw new HttpError(400, 'Test onayı için geçerli işlem ve gerekçe girin.');
   const record = await accessible(req);
+  if (confirmedName && (!completes || testApproval || !matchesStudentName(record.data.name, confirmedName))) {
+    throw new HttpError(400, 'Ad ve soyad, başvurudaki tam adla eşleşmelidir.');
+  }
   const isTestRecord = testApproval || record.testApproval === true;
   const finalStatus = completes ? 'COMPLETED' : status;
   const options = await loadValidationOptions();
@@ -231,7 +234,7 @@ applicationRoutes.patch('/admin/applications/:id/status', adminOnly, async (req,
       if (reopenForTest) transitions.unshift('UNDER_REVIEW');
       const at = new Date();
       const history = transitions.map(next => ({ status: next, actor: req.authUser!.id, note: testApproval ? 'Test onayı: ' + note : note, at }));
-      const update = await Application.updateOne({ _id: record._id, deletedAt: null, version: record.version, status: record.status }, { $set: { status: finalStatus, calculatedDays: report.calculatedDays, ...(testApproval ? { testApproval: true } : {}) }, $inc: { version: 1 }, $push: { history: { $each: history } } }, { session });
+      const update = await Application.updateOne({ _id: record._id, deletedAt: null, version: record.version, status: record.status }, { $set: { status: finalStatus, calculatedDays: report.calculatedDays, ...(testApproval ? { testApproval: true } : {}), ...(confirmedName ? { confirmedName } : {}) }, $inc: { version: 1 }, $push: { history: { $each: history } } }, { session });
       if (!update.modifiedCount) throw new HttpError(409, 'Başvuru değişmiş; sayfayı yenileyin.');
       await ValidationReport.updateOne({ application: record._id }, { $set: report }, { upsert: true, session });
       if (completes && !isTestRecord) await enqueueGoogleForm(record, session);

@@ -10,6 +10,7 @@ import { HttpError } from '../utils/httpError.js';
 import { User, Session, AuditLog, StudentProfile } from '../models/auth.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { env } from '../config/env.js';
+import { requireDatabase } from '../config/database.js';
 export const authRoutes = Router();
 const cookieOptions = { httpOnly: true, sameSite: 'strict' as const, secure: env.NODE_ENV === 'production', path: '/api/v1' };
 // Unknown accounts still perform a bcrypt comparison to reduce timing differences.
@@ -18,6 +19,7 @@ const dummyHash = await bcrypt.hash('unusable-dummy-password', 12);
 authRoutes.post('/auth/register', registrationIpLimit, registrationIdentityLimit, anonymousWorkAdmission(), withHeavyWork(async (req, res) => {
   const parsed = registrationSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: 'Kayıt alanlarını kontrol edin.', fields: parsed.error.flatten().fieldErrors }); return; }
+  requireDatabase();
   const { name, studentNumber, email, password } = parsed.data;
   await Promise.all([User.init(), StudentProfile.init(), AuditLog.init()]);
   const passwordHash = await bcrypt.hash(password, 12);
@@ -37,6 +39,7 @@ authRoutes.post('/auth/register', registrationIpLimit, registrationIdentityLimit
 authRoutes.post('/auth/login', loginIpLimit, loginAccountLimit, async (req, res) => {
   const parsed = z.object({ identifier: z.string().trim().min(1).max(254), password: z.string().min(1).max(128) }).safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: 'Kullanıcı adı/e-posta ve şifre zorunludur.' }); return; }
+  requireDatabase();
   const identifier = parsed.data.identifier.toLowerCase();
   const user = await User.findOne({ $or: [{ username: identifier }, { email: identifier }] }).select('+passwordHash');
   const matches = await bcrypt.compare(parsed.data.password, user?.passwordHash ?? dummyHash);

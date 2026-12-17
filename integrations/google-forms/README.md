@@ -20,7 +20,30 @@ Gerçek Form kimliği, soru kimlikleri ve seçenek değerleri sağlanmadığı i
 | REQUEST_ID_ITEM_ID | Teknik başvuru kimliği metin sorusunun gerçek sayısal kimliği |
 | FIELD_MAP_JSON | Gerçek soru kimliğini uygulama verisi alanına eşleyen JSON nesnesi |
 
-FIELD_MAP_JSON içindeki her anahtar gerçek soru kimliğidir. Değeri örneğin data.name, data.studentNumber, data.startDate veya data.companyName olabilir. Bunlar uygulamada mevcut veri alanlarıdır; gerçek Form sorusu görülmeden eşleme seçilmez. Teknik kimlik sorusunu bu nesneye tekrar eklemeyin. Boolean değerler için nesne biçiminde path, trueValue, falseValue kullanılabilir; değerler Form'daki gerçek seçeneklerle aynı olmalıdır.
+### Ek-17 ve öğrenci iletişim sütunları
+
+FIELD_MAP_JSON anahtarlarına ilgili Google Form sorusunun sayısal kimliğini, değerlerine aşağıdaki eşlemeleri yazın. Teknik başvuru kimliğinin eşlemesi REQUEST_ID_ITEM_ID ayarında tutulur.
+
+| Soru başlığı | FIELD_MAP_JSON değeri |
+|---|---|
+| Adı | `"data.givenName"` |
+| Soyadı | `"data.familyName"` |
+| T.C. No / Uyruğu | `"data.identityAndNationality"` |
+| Doğum Tarihi | `"data.birthDate"` |
+| Sağlık Yardım Statüsü | `"data.healthStatus"` |
+| Staj Başlangıç Tarihi | `"data.startDate"` |
+| Staj Bitiş Tarihi | `"data.endDate"` |
+| Staj Yaptığı Gün Sayısı | `"data.calculatedDays"` |
+| Devam Etmediği Günler | `{"path":"data.absenceDays","optional":true}` |
+| Yurtdışı Stajı mı? (E/H) | `{"path":"data.abroad","trueValue":"E","falseValue":"H"}` |
+| İşletme Adı-Adresi | `"data.companyNameAndAddress"` |
+| Öğrenci Numarası | `"data.studentNumber"` |
+| Öğrenci İletişim Numarası | `"data.phone"` |
+| Öğrenci E-posta Adresi | `"data.email"` |
+
+Ad ve soyadı komisyon, Google Form adresi bulunan başvurunun normal onayında doğrular. Mevcut Form'da tek bir **Adı Soyadı** sorusu varsa `"data.name"` kullanın. Yeniden kuyruğa alınabilen eski başvurularda ayrımı admin gönderim kartından girebilir. Bölüm ve öğretim yılına ait sorular varsa `"data.department"` ve `"data.academicYear"` kullanın.
+
+Öğrenci numarası, telefon ve e-posta için kısa yanıt soruları kullanın. Telefon ile öğrenci numarası metin olarak aktarılır. Birleşik işletme ve kimlik/uyruk alanlarına çok satırlı yanıt için paragraf sorusu ekleyin. Uygulamada devam kaydı bulunmadığı için **Devam Etmediği Günler** sorusunu Google Form’da isteğe bağlı açın. Ek-17 sıra numarası, düzenleyen bilgileri ve imza belgenin düzenine aittir.
 
 Metin, paragraf, çoktan seçmeli, açılır liste, onay kutusu ve tarih soruları desteklenir. Tarih alanı YYYY-MM-DD, onay kutusu değeri dizi olmalıdır. Boş kaynak değeri, eşlenmemiş zorunlu soru veya desteklenmeyen soru türü gönderimi engeller. Uygulamadaki workingDays sayıları Form seçenekleri ile otomatik aynı kabul edilmez; dönüştürme gerekiyorsa açık eşleme ayrıca geliştirilmelidir. Dosya yükleme, grid, sınav/puan ve görsel belge gönderimi bu sürümde desteklenmez.
 
@@ -48,6 +71,6 @@ Mevcut oturum/rol, CSRF ve rate limit altyapısı kullanılır.
 
 - GET /api/v1/applications/:id/google-form: Sahibi veya admin; adres, servis yapılandırması ve güvenli gönderim özeti. Payload dönmez.
 - PUT /api/v1/applications/:id/google-form: Yalnız sahibi öğrenci, tamamlanmamış başvuru için doğrulanmış URL.
-- POST /api/v1/admin/applications/:id/google-form/retry: Yalnız admin; reason ve isteğe bağlı url. Başarılı cevap HTTP 202, kuyruk kabulüdür.
+- POST /api/v1/admin/applications/:id/google-form/retry isteğinde admin gerekçeyi gönderir. URL ve doğrulanmış ad/soyad isteğe bağlıdır. HTTP 202 kuyruğa alındığını gösterir.
 
 Form gönderim hataları başvuruyu COMPLETED dışına düşürmez. Token veya kaynak öğrenci verileri hata/audit mesajlarına yazılmaz. SUCCESS geçmiş gönderimin makbuzla onaylandığını belirtir; servisin sonradan kapatılması bu geçmiş kaydı değiştirmez.
