@@ -25,10 +25,9 @@ it('takvim anahtar sırası hash sonucunu değiştirmez',()=>{
   const a={start:'2026-06-01',end:'2026-09-01'},b={start:'2027-06-01',end:'2027-09-01'};
   expect(validationConfigHash({...options(),academicPeriods:{'2025-2026 Yaz':a,'2026-2027 Yaz':b}})).toBe(validationConfigHash({...options(),academicPeriods:{'2026-2027 Yaz':b,'2025-2026 Yaz':a}}));
 });
-it('test başvurularının Google Form gönderimine açık ayarla yerelde izin verir',()=>{
-  expect(canDeliverTestGoogleForm(true,'development')).toBe(true);
-  expect(canDeliverTestGoogleForm(false,'development')).toBe(false);
-  expect(canDeliverTestGoogleForm(true,'production')).toBe(false);
+it('test başvurularının Google Form gönderimini test onayı ayarına bağlar',()=>{
+  expect(canDeliverTestGoogleForm(true)).toBe(true);
+  expect(canDeliverTestGoogleForm(false)).toBe(false);
 });
 it.each(['engineer','identity','days','notice','profile'] as const)('FINAL %s hatasını manuel imzalarla bile onaylamaz',kind=>{
   const c=validationFixture();c.manualChecks=positiveManualChecks;c.policy='FINAL';c.options=options();

@@ -72,7 +72,7 @@ it('no backfill is created and changed sources are rejected',async()=>{
  expect((await send()).status).toBe(409);expect(jobWrite).not.toHaveBeenCalled();
 });
 it('an administrator can explicitly queue an older completed test application only in test-enabled environments',async()=>{
- env.ALLOW_TEST_APPROVALS=true;env.NODE_ENV='test';
+ env.ALLOW_TEST_APPROVALS=true;env.NODE_ENV='production';
  record.testApproval=true;record.data={name:'Sentetik İpek Öğrenci'};record.googleFormUrl=url;job=null;
  const confirmedName={givenName:'Sentetik İpek',familyName:'Öğrenci'};
  const endpoint='/admin/applications/'+id+'/google-form/retry';
@@ -83,7 +83,7 @@ it('an administrator can explicitly queue an older completed test application on
  expect((await request(app).post(endpoint).set('x-role','ROLE_ADMIN').send(body)).status).toBe(202);
  expect(jobWrite).toHaveBeenCalledWith({application:id},{$setOnInsert:expect.objectContaining({testDelivery:true,formUrl:url,requestId:id,status:'PENDING'})},{upsert:true,session,runValidators:true});
  expect(appWrite).toHaveBeenCalledWith(expect.objectContaining({status:'COMPLETED'}),{$inc:{version:1},$set:{confirmedName}},{session});
- env.NODE_ENV='production';
+ env.ALLOW_TEST_APPROVALS=false;
  expect((await request(app).post(endpoint).set('x-role','ROLE_ADMIN').send(body)).status).toBe(409);
  expect(jobWrite).toHaveBeenCalledTimes(1);
 });

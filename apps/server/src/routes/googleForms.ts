@@ -24,7 +24,7 @@ async function accessible(req:import('express').Request){
 googleFormRoutes.get('/applications/:id/google-form',async(req,res)=>{
  const record=await accessible(req);
  const submission=await GoogleFormSubmission.findOne({application:record._id}).select('status attempts lastError lastAttemptAt submittedAt receipt sourceVersion formUrl driveFileUrl').lean();
- const testDeliveryAllowed=record.testApproval===true&&record.status==='COMPLETED'&&req.authUser!.role==='ROLE_ADMIN'&&canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS,env.NODE_ENV);
+ const testDeliveryAllowed=record.testApproval===true&&record.status==='COMPLETED'&&req.authUser!.role==='ROLE_ADMIN'&&canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS);
  res.setHeader('Cache-Control','no-store');res.json({url:record.googleFormUrl??null,configured:bridgeConfigured(),submission,...(record.testApproval ? {testApproval:true,testDeliveryAllowed} : {})});
 });
 googleFormRoutes.put('/applications/:id/google-form',authorize('ROLE_STUDENT'),userLimit(20,60000),async(req,res)=>{
@@ -43,7 +43,7 @@ googleFormRoutes.post('/admin/applications/:id/google-form/retry',async(req,res)
  if(!input.success)throw new HttpError(400,'En az 10 karakter gerekçe ve gerekiyorsa geçerli URL girin.');
  const record=await accessible(req);if(record.status!=='COMPLETED')throw new HttpError(409,'Başvuru tamamlanmış olmalıdır.');
  const testDelivery=record.testApproval===true;
- if(testDelivery&&(!input.data.testDelivery||!canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS,env.NODE_ENV)))throw new HttpError(409,'Bu test başvurusu için Google Form gönderimi etkin değil.');
+ if(testDelivery&&(!input.data.testDelivery||!canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS)))throw new HttpError(409,'Bu test başvurusu için Google Form gönderimi etkin değil.');
  if(!testDelivery&&input.data.testDelivery)throw new HttpError(400,'Test gönderimi yalnız test başvuruları için kullanılabilir.');
  const { confirmedName } = input.data;
  if (confirmedName && !matchesStudentName(record.data.name, confirmedName)) throw new HttpError(400, 'Ad ve soyad, başvurudaki tam adla eşleşmelidir.');

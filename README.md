@@ -26,7 +26,7 @@ Arayüz http://localhost:5173 adresindedir. API durumu http://localhost:4000/api
 
 Sunucunun ortam değişkenlerinde `ALLOW_TEST_APPROVALS=true` ayarını etkinleştirin. Production sunumunda da bu ayarı hosting sağlayıcısının backend ortam değişkenlerine ekleyin ve sunucuyu yeniden dağıtın. Admin panelinden başvuruyu açın. **İncelemeyi başlat** düğmesini kullanıp bir test gerekçesi girin ve **Test için onayla ve tamamla** düğmesine basın. Hatalı / Eksik durumundaki başvuruda test işlemi doğrudan kullanılabilir. Başvuru geçmişine onay ve tamamlama yazılır. Doğrulama bulguları raporda görünür. Sunum tamamlandığında `ALLOW_TEST_APPROVALS=false` ile test onayını kapatabilirsiniz.
 
-**Tamamlanan belgeler** sayfasından test başvurusunu seçip Ek-17 indirebilirsiniz. Test dosyası `TEST` başlığıyla üretilir ve hesaplanmış staj günü bulunamadığında formdaki beyan edilen gün kullanılır. Yerel test onayı yeni başvuruyu Google Form gönderim kuyruğuna da alır. Önceden tamamlanmış yerel test başvurularının gönderimi komisyon detay ekranından başlatılabilir. Production test başvurularının yeni gönderim durumu `Test · Atlandı` olarak gösterilir.
+**Tamamlanan belgeler** sayfasından test başvurusunu seçip Ek-17 indirebilirsiniz. Test dosyası `TEST` başlığıyla üretilir ve hesaplanmış staj günü bulunamadığında formdaki beyan edilen gün kullanılır. `ALLOW_TEST_APPROVALS=true` ayarı yeni test başvurularını Google Form gönderim kuyruğuna da alır. Önceden tamamlanmış test başvurularının gönderimi komisyon detay ekranından başlatılabilir. Render üzerinde Google Forms gönderimi için Apps Script köprü adresi ve token değerini backend ortamına ekleyin. Drive aktarımı için ayrıca `GOOGLE_FORM_INCLUDE_DOCUMENT=true` kullanın.
 
 ## Final özellikleri
 

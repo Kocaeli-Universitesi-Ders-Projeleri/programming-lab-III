@@ -75,14 +75,14 @@ it('a test approval blocks a job even when an outbox record already exists', asy
  expect(update.mock.calls[0][1].$set.lastError).toBe('TEST_APPLICATION');
 });
 it('an explicitly queued test delivery uses the full name and declared days when confirmation and calculation are unavailable',async()=>{
- env.ALLOW_TEST_APPROVALS=true;env.NODE_ENV='test';job.testDelivery=true;
+ env.ALLOW_TEST_APPROVALS=true;env.NODE_ENV='production';job.testDelivery=true;
  job.payload={name:'Synthetic Demo Student',declaredDays:20};
  vi.spyOn(Application,'findOne').mockReturnValue({select:()=>({lean:async()=>({formVersion:1,testApproval:true,calculatedDays:null})})} as any);
  vi.mocked(deliverGoogleForm).mockResolvedValue({receipt:'test-receipt'});
  await processGoogleFormOnce();
  expect(deliverGoogleForm).toHaveBeenCalledWith(expect.objectContaining({requestId:String(id),formUrl:job.formUrl,data:expect.objectContaining({calculatedDays:20,testApproval:true,givenName:'Synthetic Demo',familyName:'Student'})}));
  expect(update.mock.calls[0][1].$set).toMatchObject({status:'SUCCESS',receipt:'test-receipt'});
- env.NODE_ENV='production';vi.mocked(deliverGoogleForm).mockClear();
+ env.ALLOW_TEST_APPROVALS=false;vi.mocked(deliverGoogleForm).mockClear();
  await processGoogleFormOnce();
  expect(deliverGoogleForm).not.toHaveBeenCalled();
  expect(update.mock.calls[1][1].$set.lastError).toBe('TEST_APPLICATION');

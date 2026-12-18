@@ -56,7 +56,7 @@ it('Google Form adresi olsa da test onayı yalnız gerekçeyle tamamlanabilir',a
  await user.click(button);
  expect(api.patch).toHaveBeenCalledWith('/admin/applications/test/status',{status:'APPROVED',note:'Sentetik veri testi',testApproval:true},expect.anything());
 });
-it('production test onayında atlanan Google Form durumunu gösterir', async () => {
+it('test gönderimi kapalı olduğunda atlanan Google Form durumunu gösterir', async () => {
   renderControls(false, true, 'https://forms.gle/synthetic', false);
   vi.mocked(confirmAction).mockResolvedValue(true);
   vi.mocked(api.patch).mockResolvedValue({ data: { status: 'COMPLETED' } });

@@ -136,7 +136,7 @@ applicationRoutes.get(['/applications/:id', '/admin/applications/:id'], async (r
   res.json({
     ...record.toJSON(),
     testApprovalAllowed: admin && env.ALLOW_TEST_APPROVALS,
-    testDeliveryAllowed: admin && canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS, env.NODE_ENV),
+    testDeliveryAllowed: admin && canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS),
   });
 });
 applicationRoutes.get('/applications/:id/report', async (req, res) => {
@@ -212,7 +212,7 @@ applicationRoutes.patch('/admin/applications/:id/status', adminOnly, async (req,
     throw new HttpError(400, 'Ad ve soyad, başvurudaki tam adla eşleşmelidir.');
   }
   const isTestRecord = testApproval || record.testApproval === true;
-  const testDelivery = isTestRecord && canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS, env.NODE_ENV);
+  const testDelivery = isTestRecord && canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS);
   const queueDelivery = completes && (!isTestRecord || testDelivery);
   const finalStatus = completes ? 'COMPLETED' : status;
   const options = await loadValidationOptions();

@@ -104,7 +104,7 @@ it('requires an explicit reason and the test approval setting in production', as
  expect((await request(app).patch('/admin/applications/'+id+'/status').send({ ...approval, note: 'Test' })).status).toBe(403);
  expect(Application.updateOne).not.toHaveBeenCalled();
 });
-it.each(['UNDER_REVIEW', 'INVALID', 'APPROVED'])('production demo completes %s as a test without a Google Form job', async status => {
+it.each(['UNDER_REVIEW', 'INVALID', 'APPROVED'])('production demo completes %s and creates a Google Form test job', async status => {
  const {record,session,saveAudit} = await setup(status);
  env.NODE_ENV = 'production';
  env.ALLOW_TEST_APPROVALS = true;
@@ -112,13 +112,13 @@ it.each(['UNDER_REVIEW', 'INVALID', 'APPROVED'])('production demo completes %s a
  vi.mocked(buildApplicationReport).mockResolvedValue({ policy: 'FINAL', engineComplete: true, readyForApproval: false, issues: ['Veri eksik'], calculatedDays: null } as any);
  const detail = await request(app).get('/applications/'+id);
  expect(detail.status).toBe(200);
- expect(detail.body).toMatchObject({testApprovalAllowed:true,testDeliveryAllowed:false});
+ expect(detail.body).toMatchObject({testApprovalAllowed:true,testDeliveryAllowed:true});
  const response = await request(app).patch('/admin/applications/'+id+'/status').send({status:status === 'APPROVED' ? 'COMPLETED' : 'APPROVED',testApproval:true,note:'Sunum testi'});
  expect(response.status).toBe(200);
  expect(response.body).toEqual({status:'COMPLETED'});
  expect(Application.updateOne).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({$set:{status:'COMPLETED',testApproval:true,calculatedDays:null}}),{session});
  expect(ValidationReport.updateOne).toHaveBeenCalledWith(expect.anything(),{$set:expect.objectContaining({readyForApproval:false,issues:['Veri eksik']})},{upsert:true,session});
  expect(saveAudit.mock.contexts.every(audit=>audit.details?.reason==='Sunum testi')).toBe(true);
- expect(enqueueGoogleForm).not.toHaveBeenCalled();
- expect(GoogleFormSubmission.init).not.toHaveBeenCalled();
+ expect(enqueueGoogleForm).toHaveBeenCalledWith(record,session,{testDelivery:true});
+ expect(GoogleFormSubmission.init).toHaveBeenCalledOnce();
 });
