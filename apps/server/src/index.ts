@@ -4,7 +4,9 @@ import { app } from './app.js';
 import { env } from './config/env.js';
 import { connectDatabase, startDatabaseRetry } from './config/database.js';
 import { logger } from './config/logger.js';
-const server = app.listen(env.PORT, env.LISTEN_HOST, () => logger.info({ port: env.PORT }, 'API çalışıyor'));
+const server = app.listen(env.PORT, '0.0.0.0', () =>
+  logger.info({ port: env.PORT }, 'API çalışıyor')
+);
 void connectDatabase();
 startDatabaseRetry();
 const stopGoogleFormWorker=startGoogleFormWorker();

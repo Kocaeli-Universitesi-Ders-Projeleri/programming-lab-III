@@ -94,12 +94,31 @@ it.each([false,true])('test completion with a Google Form address accepts option
  if(!withName)expect(vi.mocked(Application.updateOne).mock.calls[0]![1]).not.toHaveProperty('$set.confirmedName');
  expect(enqueueGoogleForm).toHaveBeenCalledWith(record,session,{testDelivery:true});
 });
-it('requires the explicit reason and disables test approval in production', async () => {
+it('requires an explicit reason and the test approval setting in production', async () => {
  await setup('UNDER_REVIEW');
+ env.NODE_ENV = 'production';
  env.ALLOW_TEST_APPROVALS = true;
  const approval = { status: 'APPROVED', testApproval: true };
  expect((await request(app).patch('/admin/applications/'+id+'/status').send(approval)).status).toBe(400);
- env.NODE_ENV = 'production';
+ env.ALLOW_TEST_APPROVALS = false;
  expect((await request(app).patch('/admin/applications/'+id+'/status').send({ ...approval, note: 'Test' })).status).toBe(403);
  expect(Application.updateOne).not.toHaveBeenCalled();
+});
+it.each(['UNDER_REVIEW', 'INVALID', 'APPROVED'])('production demo completes %s as a test without a Google Form job', async status => {
+ const {record,session,saveAudit} = await setup(status);
+ env.NODE_ENV = 'production';
+ env.ALLOW_TEST_APPROVALS = true;
+ Object.assign(record, { googleFormUrl: 'https://forms.gle/synthetic', populate: async () => record, toJSON: () => ({ _id: id, status }) });
+ vi.mocked(buildApplicationReport).mockResolvedValue({ policy: 'FINAL', engineComplete: true, readyForApproval: false, issues: ['Veri eksik'], calculatedDays: null } as any);
+ const detail = await request(app).get('/applications/'+id);
+ expect(detail.status).toBe(200);
+ expect(detail.body).toMatchObject({testApprovalAllowed:true,testDeliveryAllowed:false});
+ const response = await request(app).patch('/admin/applications/'+id+'/status').send({status:status === 'APPROVED' ? 'COMPLETED' : 'APPROVED',testApproval:true,note:'Sunum testi'});
+ expect(response.status).toBe(200);
+ expect(response.body).toEqual({status:'COMPLETED'});
+ expect(Application.updateOne).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({$set:{status:'COMPLETED',testApproval:true,calculatedDays:null}}),{session});
+ expect(ValidationReport.updateOne).toHaveBeenCalledWith(expect.anything(),{$set:expect.objectContaining({readyForApproval:false,issues:['Veri eksik']})},{upsert:true,session});
+ expect(saveAudit.mock.contexts.every(audit=>audit.details?.reason==='Sunum testi')).toBe(true);
+ expect(enqueueGoogleForm).not.toHaveBeenCalled();
+ expect(GoogleFormSubmission.init).not.toHaveBeenCalled();
 });

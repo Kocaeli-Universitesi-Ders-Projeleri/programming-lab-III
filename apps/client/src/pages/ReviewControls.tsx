@@ -6,7 +6,7 @@ import { api } from '../services/api';
 import { Button } from '../components/ui/button';
 import { confirmAction } from '../components/confirm';
 import { StudentNameFields } from './StudentNameFields';
-interface ReviewData { _id: string; status: ApplicationStatus; manualChecks?: Record<string, boolean>; testApprovalAllowed?: boolean; testApproval?: boolean; googleFormUrl?: string | null; data?: { name: string }; confirmedName?: StudentNameParts }
+interface ReviewData { _id: string; status: ApplicationStatus; manualChecks?: Record<string, boolean>; testApprovalAllowed?: boolean; testDeliveryAllowed?: boolean; testApproval?: boolean; googleFormUrl?: string | null; data?: { name: string }; confirmedName?: StudentNameParts }
 type ReviewReport = Partial<ApplicationValidationReport>;
 const labels: Record<keyof ManualChecks, string> = { employerSignature: 'İşveren imzası var', employerStamp: 'İşveren kaşesi var', studentApprovalEmpty: 'Öğrenci onay alanı boş', advisorApprovalEmpty: 'Staj danışmanı onay alanı boş' };
 export function ReviewControls({ application: a, report }: { application: ReviewData; report?: ReviewReport | null }) {
@@ -16,7 +16,8 @@ export function ReviewControls({ application: a, report }: { application: Review
   const [nameParts, setNameParts] = useState<StudentNameParts>(() => matchesStudentName(fullName, a.confirmedName) ? a.confirmedName : { givenName: '', familyName: '' });
   const cache = useQueryClient();
   const ready = report?.readyForApproval === true && Object.keys(labels).every(k => checks[k] === true);
-  const needsName = Boolean(a.googleFormUrl && fullName && (!a.testApproval || a.testApprovalAllowed));
+  const testDeliveryAllowed = a.testDeliveryAllowed ?? a.testApprovalAllowed;
+  const needsName = Boolean(a.googleFormUrl && fullName && (!a.testApproval || testDeliveryAllowed));
   const validName = matchesStudentName(fullName, nameParts);
   const mayTest = a.testApprovalAllowed && ['UNDER_REVIEW', 'INVALID', 'APPROVED'].includes(a.status);
   async function action(operation: ApplicationStatus | 'review' | 'validate', testApproval = false) {
@@ -24,7 +25,9 @@ export function ReviewControls({ application: a, report }: { application: Review
     if (testApproval && !testNote.trim()) { toast.error('Test onayı için gerekçe girin.'); return; }
     const completes = operation === 'APPROVED' || operation === 'COMPLETED';
     if (completes && !await confirmAction(testApproval ? 'Test başvurusunu tamamla?' : 'Başvuruyu tamamla?',
-      testApproval ? 'Başvuru test olarak tamamlanacak ve Google Form’a gerçek gönderim için kuyruğa alınacak.' : 'Başvuru tamamlanacak ve öğrenci değişikliklerine kapatılacak.')) return;
+      testApproval
+        ? (testDeliveryAllowed ? 'Başvuru test olarak tamamlanacak ve Google Form’a gerçek gönderim için kuyruğa alınacak.' : 'Başvuru test olarak tamamlanacak. Google Form durumu Test · Atlandı olarak görünecek.')
+        : 'Başvuru tamamlanacak ve öğrenci değişikliklerine kapatılacak.')) return;
     setBusy(true);
     try {
       const path = `/admin/applications/${a._id}`;
@@ -50,7 +53,7 @@ export function ReviewControls({ application: a, report }: { application: Review
     {a.status === 'INVALID' && <p className="mt-5 text-sm text-slate-500">Öğrencinin formu ve belgeyi düzelterek yeniden göndermesi bekleniyor.</p>}
     {mayTest && <div className="mt-6 border-t border-slate-200 pt-5">
       <label className="block text-sm">Test onayı gerekçesi<textarea value={testNote} disabled={busy} onChange={e => setTestNote(e.target.value)} maxLength={1000} className="mt-2 block w-full rounded-lg border border-slate-300 p-3"/></label>
-      <p className="mt-2 text-sm text-slate-500">Doğrulama hataları raporda kalır. Test kaydı Google Form gönderim kuyruğuna alınır.{needsName && ' Ad ve soyad doğrulanmadıysa test gönderiminde tam adın son kelimesi soyad olarak kullanılır.'}</p>
+      <p className="mt-2 text-sm text-slate-500">Doğrulama hataları raporda kalır. {testDeliveryAllowed ? 'Test kaydı Google Form gönderim kuyruğuna alınır.' : 'Google Form durumu Test · Atlandı olarak görünecek.'}{testDeliveryAllowed && needsName && ' Ad ve soyad doğrulanmadıysa test gönderiminde tam adın son kelimesi soyad olarak kullanılır.'}</p>
       <Button className="mt-4" variant="outline" disabled={busy || !testNote.trim()} onClick={() => void action(a.status === 'APPROVED' ? 'COMPLETED' : 'APPROVED', true)}>Test için onayla ve tamamla</Button>
     </div>}
     {a.status === 'COMPLETED' && <p className="mt-5 text-sm text-success">Başvuru öğrenci değişikliklerine kapalıdır. Komisyonun gerekçeli içerik düzeltmesi başvuruyu yeniden incelemeye alır.</p>}

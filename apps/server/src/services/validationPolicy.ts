@@ -8,6 +8,6 @@ export function validationConfigHash(options: ValidationOptions): string {
 export function isReportPolicyStale(report: {policy?: string | null;engineVersion?: string | null;engineComplete?: boolean | null;validationConfigHash?: string | null} | null | undefined, options:ValidationOptions): boolean {
   return !report || report.policy !== (options.policy ?? 'FINAL') || report.engineVersion !== ENGINE_VERSION || !report.engineComplete || report.validationConfigHash !== validationConfigHash(options);
 }
-export function canUseTestApproval(enabled: boolean, environment: string): boolean {
+export function canDeliverTestGoogleForm(enabled: boolean, environment: string): boolean {
   return enabled && environment !== 'production';
 }

@@ -7,7 +7,7 @@ import { AuditLog } from '../models/auth.js';
 import { bridgeConfigured,deliverGoogleForm,FormDeliveryError,type GoogleFormDocument,type GoogleFormReceipt } from './googleFormBridge.js';
 import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
-import { canUseTestApproval } from './validationPolicy.js';
+import { canDeliverTestGoogleForm } from './validationPolicy.js';
 import { readPrivateFile } from './privateStorage.js';
 export async function enqueueGoogleForm(record:any,session:ClientSession,options?:{testDelivery?:boolean;formUrl?:string}){
  await GoogleFormSubmission.updateOne({application:record._id},{$setOnInsert:{
@@ -31,7 +31,7 @@ export async function processGoogleFormOnce(){
  try{
   const record=await Application.findOne({_id:job.application,deletedAt:null,status:'COMPLETED'}).select('formVersion testApproval calculatedDays confirmedName document student').lean();
   if(!record)throw new FormDeliveryError('APPLICATION_NOT_COMPLETED');
-  const testDelivery=record.testApproval===true&&job.testDelivery===true&&canUseTestApproval(env.ALLOW_TEST_APPROVALS,env.NODE_ENV);
+  const testDelivery=record.testApproval===true&&job.testDelivery===true&&canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS,env.NODE_ENV);
   if((record.testApproval||job.testDelivery)&&!testDelivery)throw new FormDeliveryError('TEST_APPLICATION');
   if((record.formVersion??1)!==job.sourceVersion)throw new FormDeliveryError('SOURCE_CHANGED');
   if(!job.formUrl)throw new FormDeliveryError('FORM_URL_REQUIRED');

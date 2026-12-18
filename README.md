@@ -24,9 +24,9 @@ Arayüz http://localhost:5173 adresindedir. API durumu http://localhost:4000/api
 
 ### Sentetik başvuruyu tamamlama
 
-Yerel sunucuda `ALLOW_TEST_APPROVALS=true` ayarıyla admin panelinden başvuruyu açın. **İncelemeyi başlat** düğmesini kullanıp bir test gerekçesi girin ve **Test için onayla ve tamamla** düğmesine basın. Hatalı / Eksik durumundaki başvuruda test işlemi doğrudan kullanılabilir. Başvuru geçmişine onay ve tamamlama yazılır. Doğrulama bulguları raporda görünür.
+Sunucunun ortam değişkenlerinde `ALLOW_TEST_APPROVALS=true` ayarını etkinleştirin. Production sunumunda da bu ayarı hosting sağlayıcısının backend ortam değişkenlerine ekleyin ve sunucuyu yeniden dağıtın. Admin panelinden başvuruyu açın. **İncelemeyi başlat** düğmesini kullanıp bir test gerekçesi girin ve **Test için onayla ve tamamla** düğmesine basın. Hatalı / Eksik durumundaki başvuruda test işlemi doğrudan kullanılabilir. Başvuru geçmişine onay ve tamamlama yazılır. Doğrulama bulguları raporda görünür. Sunum tamamlandığında `ALLOW_TEST_APPROVALS=false` ile test onayını kapatabilirsiniz.
 
-**Tamamlanan belgeler** sayfasından test başvurusunu seçip Ek-17 indirebilirsiniz. Test dosyası `TEST` başlığıyla üretilir ve hesaplanmış staj günü bulunamadığında formdaki beyan edilen gün kullanılır. Yerel test onayı yeni başvuruyu Google Form gönderim kuyruğuna da alır. Önceden tamamlanmış test başvurularının gönderimini komisyon detay ekranından başlatabilir.
+**Tamamlanan belgeler** sayfasından test başvurusunu seçip Ek-17 indirebilirsiniz. Test dosyası `TEST` başlığıyla üretilir ve hesaplanmış staj günü bulunamadığında formdaki beyan edilen gün kullanılır. Yerel test onayı yeni başvuruyu Google Form gönderim kuyruğuna da alır. Önceden tamamlanmış yerel test başvurularının gönderimi komisyon detay ekranından başlatılabilir. Production test başvurularının yeni gönderim durumu `Test · Atlandı` olarak gösterilir.
 
 ## Final özellikleri
 

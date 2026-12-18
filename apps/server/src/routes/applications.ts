@@ -27,7 +27,7 @@ import { HttpError } from '../utils/httpError.js';
 import { uploadLimit, adminWriteLimit, admitHeavyWork, withHeavyWork } from '../middleware/rateLimits.js';
 import { objectIdSchema } from '../middleware/requestValidation.js';
 import { loadValidationOptions } from '../config/validation.js';
-import { isReportPolicyStale, canUseTestApproval } from '../services/validationPolicy.js';
+import { isReportPolicyStale, canDeliverTestGoogleForm } from '../services/validationPolicy.js';
 export const applicationRoutes = Router();
 applicationRoutes.use(['/applications', '/documents', '/students/me/applications', '/students/me/dashboard', '/admin/applications'], authenticate);
 applicationRoutes.use('/admin/applications', (req, res, next) => ['POST', 'PATCH', 'DELETE'].includes(req.method) ? adminWriteLimit(req, res, next) : next());
@@ -132,7 +132,12 @@ applicationRoutes.get('/admin/applications/completed', adminOnly, list);
 applicationRoutes.get(['/applications/:id', '/admin/applications/:id'], async (req, res) => {
   if (req.path.startsWith('/admin/') && req.authUser!.role !== 'ROLE_ADMIN') throw new HttpError(403, 'Yetkiniz bulunmuyor.', 'FORBIDDEN_ROLE');
   const record = await accessible(req); await record.populate('document', 'originalName mime size createdAt'); await record.populate('student', 'name email');
-  res.json({ ...record.toJSON(), testApprovalAllowed: req.authUser!.role === 'ROLE_ADMIN' && canUseTestApproval(env.ALLOW_TEST_APPROVALS, env.NODE_ENV) });
+  const admin = req.authUser!.role === 'ROLE_ADMIN';
+  res.json({
+    ...record.toJSON(),
+    testApprovalAllowed: admin && env.ALLOW_TEST_APPROVALS,
+    testDeliveryAllowed: admin && canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS, env.NODE_ENV),
+  });
 });
 applicationRoutes.get('/applications/:id/report', async (req, res) => {
   const record = await accessible(req), validation = await ValidationReport.findOne({ application: record._id }).lean();
@@ -200,14 +205,14 @@ applicationRoutes.patch('/admin/applications/:id/status', adminOnly, async (req,
   if (!input.success || (input.data.status === 'INVALID' && !input.data.note)) throw new HttpError(400, 'Geçerli durum ve düzeltme gerekçesi girin.');
   const { status, note, testApproval, confirmedName } = input.data;
   const completes = status === 'APPROVED' || status === 'COMPLETED';
-  if (testApproval && !canUseTestApproval(env.ALLOW_TEST_APPROVALS, env.NODE_ENV)) throw new HttpError(403, 'Bu ortamda test onayı kapalı.');
+  if (testApproval && !env.ALLOW_TEST_APPROVALS) throw new HttpError(403, 'Bu ortamda test onayı kapalı.');
   if (testApproval && (!completes || !note)) throw new HttpError(400, 'Test onayı için geçerli işlem ve gerekçe girin.');
   const record = await accessible(req);
   if (confirmedName && (!completes || !matchesStudentName(record.data.name, confirmedName))) {
     throw new HttpError(400, 'Ad ve soyad, başvurudaki tam adla eşleşmelidir.');
   }
   const isTestRecord = testApproval || record.testApproval === true;
-  const testDelivery = isTestRecord && canUseTestApproval(env.ALLOW_TEST_APPROVALS, env.NODE_ENV);
+  const testDelivery = isTestRecord && canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS, env.NODE_ENV);
   const queueDelivery = completes && (!isTestRecord || testDelivery);
   const finalStatus = completes ? 'COMPLETED' : status;
   const options = await loadValidationOptions();

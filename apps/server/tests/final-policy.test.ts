@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { loadValidationOptions, validationConfigSchema } from '../src/config/validation.js';
-import { canUseTestApproval, isReportPolicyStale, validationConfigHash } from '../src/services/validationPolicy.js';
+import { canDeliverTestGoogleForm, isReportPolicyStale, validationConfigHash } from '../src/services/validationPolicy.js';
 import { ENGINE_VERSION, ValidationEngine } from '../src/validators/ValidationEngine.js';
 import { positiveManualChecks, validationFixture } from './fixtures/validation.js';
 const options=()=>validationConfigSchema.parse({validateTcChecksum:true,academicPeriods:{}});
@@ -25,10 +25,10 @@ it('takvim anahtar sırası hash sonucunu değiştirmez',()=>{
   const a={start:'2026-06-01',end:'2026-09-01'},b={start:'2027-06-01',end:'2027-09-01'};
   expect(validationConfigHash({...options(),academicPeriods:{'2025-2026 Yaz':a,'2026-2027 Yaz':b}})).toBe(validationConfigHash({...options(),academicPeriods:{'2026-2027 Yaz':b,'2025-2026 Yaz':a}}));
 });
-it('açık ayarla test onayına yerelde izin verir ve üretimde kapatır',()=>{
-  expect(canUseTestApproval(true,'development')).toBe(true);
-  expect(canUseTestApproval(false,'development')).toBe(false);
-  expect(canUseTestApproval(true,'production')).toBe(false);
+it('test başvurularının Google Form gönderimine açık ayarla yerelde izin verir',()=>{
+  expect(canDeliverTestGoogleForm(true,'development')).toBe(true);
+  expect(canDeliverTestGoogleForm(false,'development')).toBe(false);
+  expect(canDeliverTestGoogleForm(true,'production')).toBe(false);
 });
 it.each(['engineer','identity','days','notice','profile'] as const)('FINAL %s hatasını manuel imzalarla bile onaylamaz',kind=>{
   const c=validationFixture();c.manualChecks=positiveManualChecks;c.policy='FINAL';c.options=options();
