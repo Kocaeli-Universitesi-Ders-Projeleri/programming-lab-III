@@ -1,7 +1,22 @@
+import { readFile } from 'node:fs/promises';
+import jwt from 'jsonwebtoken';
 import sharp from 'sharp';
 import { z } from 'zod';
 import type { ExtractionSegment } from '@kou/shared';
 import { env } from '../../config/env.js';
+
+const tokenUrl = 'https://oauth2.googleapis.com/token';
+const visionScope = 'https://www.googleapis.com/auth/cloud-vision';
+const serviceAccountSchema = z.object({
+  type: z.literal('service_account'),
+  client_email: z.email(),
+  private_key: z.string().min(1),
+  private_key_id: z.string().min(1).optional(),
+});
+const tokenSchema = z.object({
+  access_token: z.string().min(1),
+  expires_in: z.number().int().positive(),
+});
 
 const vertex = z.object({ x: z.number().min(0).max(3200).default(0), y: z.number().min(0).max(3200).default(0) });
 const word = z.object({
@@ -23,18 +38,50 @@ type WordBox = { text: string; x: number; y: number; width: number; height: numb
 const midY = (word: WordBox) => word.y + word.height / 2;
 
 export class CloudVisionOcr {
-  get configured() { return Boolean(env.GOOGLE_VISION_OCR_API_KEY); }
+  private accessToken?: { value: string; expiresAt: number };
+
+  get configured() { return Boolean(env.GOOGLE_APPLICATION_CREDENTIALS || env.GOOGLE_VISION_OCR_API_KEY); }
+
+  private async getAccessToken(credentialsPath: string, signal: AbortSignal): Promise<string> {
+    if (this.accessToken && this.accessToken.expiresAt > Date.now() + 60000) return this.accessToken.value;
+
+    const credentials = serviceAccountSchema.parse(JSON.parse(await readFile(credentialsPath, { encoding: 'utf8', signal })));
+    const assertion = jwt.sign({ scope: visionScope }, credentials.private_key, {
+      algorithm: 'RS256',
+      issuer: credentials.client_email,
+      audience: tokenUrl,
+      expiresIn: '1h',
+      ...(credentials.private_key_id ? { keyid: credentials.private_key_id } : {}),
+    });
+    const response = await fetch(tokenUrl, {
+      method: 'POST',
+      body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
+      redirect: 'error',
+      signal,
+    });
+    if (!response.ok) throw new Error('VISION_AUTH_FAILED');
+    const token = tokenSchema.parse(await response.json());
+    this.accessToken = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
+    return this.accessToken.value;
+  }
 
   async recognize(bytes: Buffer, page: number): Promise<ExtractionSegment[]> {
     const image = await sharp(bytes, { limitInputPixels: 16000000, failOn: 'warning' })
       .rotate().flatten({ background: '#fff' }).resize({ width: 2400, height: 3200, fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 88 }).toBuffer();
+    const signal = AbortSignal.timeout(10000);
+    const headers = new Headers({ 'Content-Type': 'application/json' });
+    if (env.GOOGLE_APPLICATION_CREDENTIALS) {
+      headers.set('Authorization', `Bearer ${await this.getAccessToken(env.GOOGLE_APPLICATION_CREDENTIALS, signal)}`);
+    } else {
+      headers.set('x-goog-api-key', env.GOOGLE_VISION_OCR_API_KEY);
+    }
     const response = await fetch('https://vision.googleapis.com/v1/images:annotate', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GOOGLE_VISION_OCR_API_KEY },
+      headers,
       body: JSON.stringify({ requests: [{ image: { content: image.toString('base64') }, features: [{ type: 'DOCUMENT_TEXT_DETECTION' }] }] }),
       redirect: 'error',
-      signal: AbortSignal.timeout(10000),
+      signal,
     });
     if (!response.ok) throw new Error('VISION_REQUEST_FAILED');
     const payload = await response.text();

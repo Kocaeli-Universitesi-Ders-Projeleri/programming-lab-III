@@ -32,11 +32,14 @@ it('admin tamamlanan formu eski teslim tarihiyle dosya zorunlu olmadan güncelle
   cache.clear();
 });
 it('öğrenci profilini doldurur ve çalışma günü değişince tatilleri düşerek hesaplar', async () => {
-  vi.mocked(api.get).mockImplementation(async path => ({ data: path === '/students/me' ? { user: { name: 'Sentetik Test', email: 'test@example.test' }, profile: { studentNumber: '12345', department: 'Yazılım Mühendisliği' } } : { maxDocumentMB: 10 } }));
+  vi.mocked(api.get).mockImplementation(async path => ({ data: path === '/students/me' ? { user: { name: 'Sentetik Test', email: 'test@example.test' }, profile: { studentNumber: '12345', department: 'Yazılım Mühendisliği', address: 'Örnek Mahallesi Test Sokak No:1 D:2 İzmit Kocaeli' } } : { maxDocumentMB: 10 } }));
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={cache}><MemoryRouter><ApplicationFormPage/></MemoryRouter></QueryClientProvider>);
   await screen.findByLabelText('Ad soyad');
   expect((screen.getByLabelText('Ad soyad') as HTMLInputElement).value).toBe('Sentetik Test');
+  expect((screen.getByLabelText('İkametgâh mahallesi') as HTMLInputElement).value).toBe('Örnek Mahallesi');
+  expect((screen.getByLabelText('İkametgâh daire numarası (yoksa Müstakil)') as HTMLInputElement).value).toBe('2');
+  expect((screen.getByLabelText('İkametgâh ili') as HTMLInputElement).value).toBe('Kocaeli');
   const user = userEvent.setup();
   await user.type(screen.getByLabelText('Staj başlangıcı'), '2026-07-13'); await user.type(screen.getByLabelText('Staj bitişi'), '2026-07-17');
   expect(screen.getByText('Hesaplanan gün: 4')).toBeDefined();
@@ -47,8 +50,20 @@ it('öğrenci profilini doldurur ve çalışma günü değişince tatilleri dü�
   cache.clear();
 });
 it('belge alanlarını yalnız açık onayla forma aktarır ve ham okuma değerini korur', async () => {
+  const components = [
+    ['neighborhood', 'İkametgâh mahallesi', 'Örnek Mahallesi'], ['street', 'İkametgâh cadde / sokak', 'Test Sokak'],
+    ['buildingNumber', 'İkametgâh bina numarası', '1'], ['apartmentNumber', 'İkametgâh daire numarası (yoksa Müstakil)', '2'],
+    ['district', 'İkametgâh ilçesi', 'İzmit'], ['city', 'İkametgâh ili', 'Kocaeli'],
+    ['companyNeighborhood', 'İşyeri mahallesi', 'Merkez Mahallesi'], ['companyStreet', 'İşyeri cadde / sokak', 'Üniversite Caddesi'],
+    ['companyBuildingNumber', 'İşyeri bina numarası', '12'], ['companyApartmentNumber', 'İşyeri daire numarası (yoksa Müstakil)', '4'],
+    ['companyDistrict', 'İşyeri ilçesi / bölgesi', 'Gebze'], ['companyCity', 'İşyeri ili / şehri', 'Kocaeli'],
+  ] as const;
   vi.mocked(api.get).mockImplementation(async path => ({ data: path === '/students/me' ? { user: { name: 'Manuel Ad', email: 'test@example.test' }, profile: { studentNumber: '00123' } } : { maxDocumentMB: 10 } }));
-  vi.mocked(api.post).mockResolvedValue({ data: { status: 'PARTIAL', extractorName: 'DocxExtractor', extractorVersion: '1', templateVersion: 'unverified', templateVerified: false, rawText: 'Ad soyad: Belgedeki Ad', extractionErrors: [], fieldSources: [], extractedFields: [{ fieldName: 'name', rawValue: 'Belgedeki Ad', normalizedValue: 'Belgedeki Ad', sourceLocation: null, extractionStatus: 'EXTRACTED' }] } });
+  vi.mocked(api.post).mockResolvedValue({ data: { status: 'PARTIAL', extractorName: 'DocxExtractor', extractorVersion: '1', templateVersion: 'unverified', templateVerified: false, rawText: 'Ad soyad: Belgedeki Ad', extractionErrors: [], fieldSources: [], extractedFields: [
+    { fieldName: 'name', rawValue: 'Belgedeki Ad', normalizedValue: 'Belgedeki Ad', sourceLocation: null, extractionStatus: 'EXTRACTED' },
+    { fieldName: 'academicYear', rawValue: '2025-2026', normalizedValue: '2025-2026', sourceLocation: { kind: 'DOCX_CELL', table: 1, row: 3, column: 4 }, extractionStatus: 'EXTRACTED' },
+    ...components.map(([fieldName, , value]) => ({ fieldName, rawValue: value, normalizedValue: value, sourceLocation: { kind: 'DOCX_CELL', table: 1, row: 5, column: 2 }, extractionStatus: 'EXTRACTED' })),
+  ] } });
   const dialog = vi.mocked(confirmAction).mockResolvedValueOnce(true);
   const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={cache}><MemoryRouter><ApplicationFormPage/></MemoryRouter></QueryClientProvider>);
@@ -56,9 +71,14 @@ it('belge alanlarını yalnız açık onayla forma aktarır ve ham okuma değeri
   await userEvent.setup().upload(screen.getByLabelText('Ek-16 belgesi'), new File(['synthetic'], 'ek16.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
   fireEvent.click(screen.getByRole('button', { name: 'Belgeden alanları oku' }));
   await screen.findByText('Belgedeki Ad');
+  expect(screen.getByRole('row', { name: /^Öğretim yılı 2025-2026/ })).toBeDefined();
+  expect(screen.getByPlaceholderText('Örn. 2026-2027')).toBe(screen.getByLabelText('Öğretim yılı'));
   expect((screen.getByLabelText('Ad soyad') as HTMLInputElement).value).toBe('Manuel Ad');
+  expect((screen.getByLabelText('İkametgâh mahallesi') as HTMLInputElement).value).toBe('');
+  expect((screen.getByLabelText('İşyeri mahallesi') as HTMLInputElement).value).toBe('');
   fireEvent.click(screen.getByRole('button', { name: 'Okunan değerleri forma aktar' }));
   expect(dialog).toHaveBeenCalled(); await vi.waitFor(() => expect((screen.getByLabelText('Ad soyad') as HTMLInputElement).value).toBe('Belgedeki Ad'));
+  for (const [, label, value] of components) expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe(value);
   fireEvent.change(screen.getByLabelText('Ad soyad'), { target: { value: 'Düzeltilmiş Ad' } });
   expect(screen.getByText('Belgedeki Ad')).toBeDefined();
   cache.clear();

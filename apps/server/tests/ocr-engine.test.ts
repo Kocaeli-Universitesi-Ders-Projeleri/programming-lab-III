@@ -1,8 +1,14 @@
 import {expect,it,vi} from 'vitest';
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtemp, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import jwt from 'jsonwebtoken';
 import sharp from 'sharp';
 import {PDFDocument,StandardFonts} from 'pdf-lib';
 import {inspectExtraction} from '../src/services/inspection.js';
 import {ImageOcrExtractor} from '../src/services/extraction/extractors.js';
+import { CloudVisionOcr } from '../src/services/extraction/cloudVisionOcr.js';
 import {inspectSignatureArea} from '../src/services/extraction/signatureArea.js';
 import {env} from '../src/config/env.js';
 import type {ExtractionSegment} from '@kou/shared';
@@ -58,10 +64,61 @@ it('handwriting-enabled OCR maps a Vision response through the same report pipel
  try {
   const report = await new ImageOcrExtractor().extract(await printed());
   expect(fetchVision).toHaveBeenCalledWith('https://vision.googleapis.com/v1/images:annotate', expect.objectContaining({ method: 'POST' }));
+  expect(new Headers(fetchVision.mock.calls[0]?.[1]?.headers).get('x-goog-api-key')).toBe('synthetic-key');
   expect(report.handwritingEngine).toBe('GOOGLE_CLOUD_VISION');
   expect(report.extractedFields.find(field => field.fieldName==='name')).toMatchObject({ normalizedValue:'Sentetik Öğrenci', confidence:99 });
  } finally {
   fetchVision.mockRestore();
   env.GOOGLE_VISION_OCR_API_KEY = previous;
  }
+});
+
+it('authenticates with a service account and reuses its OAuth token across pages', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'kou-vision-'));
+  const credentialsPath = join(directory, 'service-account.json');
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const email = 'ocr@example.iam.gserviceaccount.com';
+  const tokenUrl = 'https://oauth2.googleapis.com/token';
+  const previousCredentials = env.GOOGLE_APPLICATION_CREDENTIALS;
+  const previousApiKey = env.GOOGLE_VISION_OCR_API_KEY;
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+    if (url === tokenUrl) {
+      const body = options?.body as URLSearchParams;
+      expect(body.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:jwt-bearer');
+      const assertion = jwt.verify(body.get('assertion')!, publicKey, {
+        algorithms: ['RS256'], audience: tokenUrl, issuer: email,
+      });
+      expect(assertion).toMatchObject({ scope: 'https://www.googleapis.com/auth/cloud-vision' });
+      return Response.json({ access_token: 'synthetic-token', expires_in: 3600 });
+    }
+
+    expect(url).toBe('https://vision.googleapis.com/v1/images:annotate');
+    const headers = new Headers(options?.headers);
+    expect(headers.get('Authorization')).toBe('Bearer synthetic-token');
+    expect(headers.has('x-goog-api-key')).toBe(false);
+    return Response.json({ responses: [{}] });
+  });
+
+  try {
+    await writeFile(credentialsPath, JSON.stringify({
+      type: 'service_account',
+      client_email: email,
+      private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    }));
+    env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
+    env.GOOGLE_VISION_OCR_API_KEY = 'synthetic-key';
+    const vision = new CloudVisionOcr();
+    const image = await printed();
+    expect(vision.configured).toBe(true);
+    await expect(vision.recognize(image, 1)).resolves.toEqual([]);
+    await expect(vision.recognize(image, 2)).resolves.toEqual([]);
+    expect(fetchMock.mock.calls.filter(([url]) => url === tokenUrl)).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  } finally {
+    fetchMock.mockRestore();
+    env.GOOGLE_APPLICATION_CREDENTIALS = previousCredentials;
+    env.GOOGLE_VISION_OCR_API_KEY = previousApiKey;
+    await unlink(credentialsPath);
+    await rmdir(directory);
+  }
 });

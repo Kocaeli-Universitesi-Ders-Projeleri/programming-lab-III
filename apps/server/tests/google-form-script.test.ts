@@ -1,11 +1,12 @@
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import vm from 'node:vm';
 import {beforeEach,expect,it,vi} from 'vitest';
 const source=readFileSync(new URL('../../../integrations/google-forms/Code.gs',import.meta.url),'utf8');
 const requestId='0123456789abcdef01234567';
 let props:Record<string,string>,form:any,response:any,items:any[],context:any,submit:any,release:any;
 function item(id:number,type='TEXT',required=true){
- const value={getId:()=>id,getType:()=>type,isRequired:()=>required,createResponse:(v:any)=>({id,value:v}),asTextItem:()=>value,asParagraphTextItem:()=>value,asDateItem:()=>value};
+ const value={getId:()=>id,getTitle:()=> 'Synthetic question',getType:()=>type,isRequired:()=>required,createResponse:(v:any)=>({id,value:v}),asTextItem:()=>value,asParagraphTextItem:()=>value,asDateItem:()=>value};
  return value;
 }
 beforeEach(()=>{
@@ -13,7 +14,7 @@ beforeEach(()=>{
  items=[item(1),item(2)];
  submit=vi.fn(()=>({getId:()=> 'real-response-id'}));release=vi.fn();
  response={withItemResponse:vi.fn().mockReturnThis(),submit};
- form={getItemById:(id:number)=>items.find(i=>i.getId()===id),getItems:()=>items,getResponses:()=>[],createResponse:()=>response};
+ form={getItemById:(id:number)=>items.find(i=>i.getId()===id),getItems:()=>items,getResponses:()=>[],createResponse:()=>response,isAcceptingResponses:()=>true};
  context=vm.createContext({PropertiesService:{getScriptProperties:()=>({getProperty:(k:string)=>props[k],setProperty:(k:string,v:string)=>{props[k]=v;}})},LockService:{getScriptLock:()=>({waitLock:vi.fn(),releaseLock:release})},ContentService:{MimeType:{JSON:'json'},createTextOutput:(s:string)=>({setMimeType:()=>JSON.parse(s)})},FormApp:{ItemType:{TEXT:'TEXT',PARAGRAPH_TEXT:'PARAGRAPH_TEXT',DATE:'DATE',IMAGE:'IMAGE',VIDEO:'VIDEO',SECTION_HEADER:'SECTION_HEADER',PAGE_BREAK:'PAGE_BREAK'},openById:()=>form}});
  vm.runInContext(source,context);
 });
@@ -74,4 +75,61 @@ it('does not skip a required question even if its mapping is marked optional',()
 it('a rejected Google submit never reports success or stores a receipt',()=>{
  submit.mockImplementation(()=>{throw new Error('synthetic provider failure');});
  expect(send().success).toBe(false);expect(props['receipt:'+requestId]).toBeUndefined();expect(release).toHaveBeenCalledOnce();
+});
+it('prepares the request ID question once and lists question IDs without submitting a response',()=>{
+ delete props.REQUEST_ID_ITEM_ID;
+ const technical = {...item(7,'TEXT',false),getTitle:()=> 'Başvuru Kimliği'};
+ const existing = {...item(8),getTitle:()=> 'Öğrencinin adı'};
+ items=[existing];
+ const newItem=Object.assign(technical,{setTitle:vi.fn().mockReturnThis(),setRequired:vi.fn().mockReturnThis(),asTextItem:()=>technical});
+ form.addTextItem=vi.fn(()=>{items.push(newItem);return newItem;});
+ context.console={log:vi.fn()};
+ context.prepareBridgeMapping();
+ expect(props.REQUEST_ID_ITEM_ID).toBe('7');
+ expect(JSON.parse(context.console.log.mock.calls[0][0])).toMatchObject({requestIdItemId:7,items:[{id:8,title:'Öğrencinin adı'},{id:7,title:'Başvuru Kimliği'}]});
+ context.prepareBridgeMapping();
+ expect(form.addTextItem).toHaveBeenCalledOnce();expect(submit).not.toHaveBeenCalled();
+});
+function documentSetup(){
+ const bytes=Buffer.from('synthetic document'),sha256=createHash('sha256').update(bytes).digest('hex');
+ const document={name:'ek16.pdf',mime:'application/pdf',size:bytes.length,sha256,base64:bytes.toString('base64')};
+ props.DRIVE_FOLDER_ID='folder';props.DOCUMENT_LINK_ITEM_ID='3';props.DOCUMENT_FILE_UPLOAD_ITEM_ID='4';
+ items.push(item(3,'TEXT',false),item(4,'FILE_UPLOAD',false));
+ context.FormApp.ItemType.FILE_UPLOAD='FILE_UPLOAD';
+ context.Utilities={DigestAlgorithm:{SHA_256:'SHA_256'},base64Decode:(value:string)=>Buffer.from(value,'base64'),computeDigest:(_algorithm:unknown,value:Buffer)=>Array.from(createHash('sha256').update(Buffer.from(value)).digest()),newBlob:(value:Buffer,mime:string,name:string)=>({bytes:value,mime,name})};
+ const files:any[]=[];
+ const folder={
+  getName:()=> 'Synthetic folder',
+  getFilesByName:(name:string)=>{const matches=files.filter(file=>file.getName()===name);return {hasNext:()=>matches.length>0,next:()=>matches.shift()};},
+  createFile:vi.fn((blob:any)=>{const file={getId:()=> 'synthetic-drive-id',getName:()=>blob.name,getSize:()=>blob.bytes.length,isTrashed:()=>false,getBlob:()=>({getBytes:()=>blob.bytes})};files.push(file);return file;}),
+ };
+ context.DriveApp={getFolderById:()=>folder,getFileById:(id:string)=>files.find(file=>file.getId()===id)};
+ return {document,folder};
+}
+it('uploads the document once and records its Drive link in the same submitted Form response',()=>{
+ const {document,folder}=documentSetup();
+ expect(send({operation:'document-capabilities',requestId:undefined})).toEqual({success:true,documentUpload:true});
+ expect(folder.createFile).not.toHaveBeenCalled();
+ const result=send({document});
+ expect(result).toMatchObject({success:true,receipt:'real-response-id',document:{id:'synthetic-drive-id',sha256:document.sha256}});
+ expect(response.withItemResponse).toHaveBeenCalledWith({id:3,value:'https://drive.google.com/file/d/synthetic-drive-id/view'});
+ expect(send({document})).toEqual(result);
+ expect(folder.createFile).toHaveBeenCalledOnce();
+ expect(submit).toHaveBeenCalledOnce();
+});
+it('reuses the verified Drive file when Form submission initially fails',()=>{
+ const {document,folder}=documentSetup();
+ submit.mockImplementationOnce(()=>{throw Error('synthetic interruption');});
+ expect(send({document}).code).toBe('FORM_SUBMIT_FAILED');
+ expect(send({document}).success).toBe(true);
+ expect(folder.createFile).toHaveBeenCalledOnce();
+ expect(submit).toHaveBeenCalledTimes(2);
+});
+it('never uploads a mismatched document or a document for an unmapped required question',()=>{
+ const {document,folder}=documentSetup();
+ expect(send({document:{...document,sha256:'0'.repeat(64)}}).code).toBe('DOCUMENT_INVALID');
+ items.push(item(5));
+ expect(send({document}).code).toBe('REQUIRED_FIELD_MISSING');
+ expect(folder.createFile).not.toHaveBeenCalled();
+ expect(submit).not.toHaveBeenCalled();
 });

@@ -203,13 +203,15 @@ applicationRoutes.patch('/admin/applications/:id/status', adminOnly, async (req,
   if (testApproval && !canUseTestApproval(env.ALLOW_TEST_APPROVALS, env.NODE_ENV)) throw new HttpError(403, 'Bu ortamda test onayı kapalı.');
   if (testApproval && (!completes || !note)) throw new HttpError(400, 'Test onayı için geçerli işlem ve gerekçe girin.');
   const record = await accessible(req);
-  if (confirmedName && (!completes || testApproval || !matchesStudentName(record.data.name, confirmedName))) {
+  if (confirmedName && (!completes || !matchesStudentName(record.data.name, confirmedName))) {
     throw new HttpError(400, 'Ad ve soyad, başvurudaki tam adla eşleşmelidir.');
   }
   const isTestRecord = testApproval || record.testApproval === true;
+  const testDelivery = isTestRecord && canUseTestApproval(env.ALLOW_TEST_APPROVALS, env.NODE_ENV);
+  const queueDelivery = completes && (!isTestRecord || testDelivery);
   const finalStatus = completes ? 'COMPLETED' : status;
   const options = await loadValidationOptions();
-  if (completes && !isTestRecord) await GoogleFormSubmission.init();
+  if (queueDelivery) await GoogleFormSubmission.init();
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
@@ -237,7 +239,10 @@ applicationRoutes.patch('/admin/applications/:id/status', adminOnly, async (req,
       const update = await Application.updateOne({ _id: record._id, deletedAt: null, version: record.version, status: record.status }, { $set: { status: finalStatus, calculatedDays: report.calculatedDays, ...(testApproval ? { testApproval: true } : {}), ...(confirmedName ? { confirmedName } : {}) }, $inc: { version: 1 }, $push: { history: { $each: history } } }, { session });
       if (!update.modifiedCount) throw new HttpError(409, 'Başvuru değişmiş; sayfayı yenileyin.');
       await ValidationReport.updateOne({ application: record._id }, { $set: report }, { upsert: true, session });
-      if (completes && !isTestRecord) await enqueueGoogleForm(record, session);
+      if (queueDelivery) {
+        if (testDelivery) await enqueueGoogleForm(record, session, { testDelivery: true });
+        else await enqueueGoogleForm(record, session);
+      }
       await AuditLog.create(transitions.map((next, index) => ({
         user: req.authUser!.id, application: record._id, event: 'APPLICATION_STATUS_' + next,
         details: { from: transitions[index - 1] ?? initialStatus, to: next, engineVersion: report.engineVersion, testApprovalOverride: testApproval, ...(testApproval ? { reason: note } : {}) }, ip: req.ip,

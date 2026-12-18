@@ -20,6 +20,22 @@ it('native text gets no fabricated OCR confidence; text threshold is 85',()=>{
  expect(native.confidence).toBeNull();expect(canUseExtractedField(native)).toBe(true);
  expect(field('Ad soyad: Sentetik Öğrenci',84,'name').extractionStatus).toBe('LOW_CONFIDENCE');
 });
+it('adres bileşenleri OCR satırının güvenini ve kaynak bilgisini korur', () => {
+ const line = 'İkametgah adresi\tÖrnek Mh.\tTest Sk.\tNo:8/A\tD:2\tİzmit/Kocaeli\tSağlık yardım statüsü\t2';
+ const result = mapFields([ocr(line, 98)]);
+ const value = (key: string) => result.find(f => f.fieldName === key)!;
+ expect(value('address').normalizedValue).toBe('Örnek Mh. Test Sk. No:8/A D:2 İzmit/Kocaeli');
+ expect(value('buildingNumber')).toMatchObject({ normalizedValue: '8/A', extractionStatus: 'EXTRACTED', confidence: 98, sourceLocation: { kind: 'OCR_LINE', page: 2 } });
+ expect(value('apartmentNumber').normalizedValue).toBe('2');
+ expect(value('district').normalizedValue).toBe('İzmit');
+ expect(value('city').normalizedValue).toBe('Kocaeli');
+ expect(value('healthStatus').normalizedValue).toBe('2');
+ const low = mapFields([ocr(line, 80)]).find(f => f.fieldName === 'neighborhood')!;
+ expect(low).toMatchObject({ extractionStatus: 'LOW_CONFIDENCE', confidence: 80, reviewRequired: true });
+ expect(canUseExtractedField(low)).toBe(false);
+ const ambiguous = mapFields([ocr('İkametgah adresi: Bir Mah. Test Sk. No:1 İzmit Kocaeli'), ocr('İkametgah adresi: İki Mah. Test Sk. No:2 İzmit Kocaeli')]);
+ expect(ambiguous.find(f => f.fieldName === 'neighborhood')).toMatchObject({ normalizedValue: null, extractionStatus: 'AMBIGUOUS' });
+});
 it.each(['TC kimlik no: 1OO00000146','E-posta: bad@','Telefon: abcdefgh','Sağlık yardımı statüsü: 9','Doğum tarihi: 31.02.2003'])('does not repair uncertain text %s',text=>{
  const invalid=mapFields([ocr(text)]).filter(f=>f.extractionStatus==='INVALID');
  expect(invalid).toHaveLength(1);expect(invalid[0]!.normalizedValue).toBeNull();expect(canUseExtractedField(invalid[0]!)).toBe(false);

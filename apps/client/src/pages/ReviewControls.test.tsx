@@ -45,3 +45,14 @@ it('Google Form adresi varsa onayda başvuruyla eşleşen ad ve soyadı gönderi
   status:'APPROVED',note:'',confirmedName:{givenName:'Sentetik İpek',familyName:'Öğrenci'},
  },expect.anything());
 });
+it('Google Form adresi olsa da test onayı yalnız gerekçeyle tamamlanabilir',async()=>{
+ renderControls(false,true,'https://forms.gle/synthetic');
+ vi.mocked(confirmAction).mockResolvedValue(true);
+ vi.mocked(api.patch).mockResolvedValue({data:{status:'COMPLETED'}});
+ const button=screen.getByRole('button',{name:'Test için onayla ve tamamla'}) as HTMLButtonElement;
+ const user=userEvent.setup();
+ await user.type(screen.getByRole('textbox',{name:'Test onayı gerekçesi'}),'Sentetik veri testi');
+ expect(button.disabled).toBe(false);
+ await user.click(button);
+ expect(api.patch).toHaveBeenCalledWith('/admin/applications/test/status',{status:'APPROVED',note:'Sentetik veri testi',testApproval:true},expect.anything());
+});

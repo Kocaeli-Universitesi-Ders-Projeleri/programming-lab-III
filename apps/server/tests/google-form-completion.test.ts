@@ -69,8 +69,8 @@ it('saves the confirmed name parts in the completion transaction and rejects mis
    $set:expect.objectContaining({status:'COMPLETED',confirmedName}),
  }),{session});
 });
-it.each(['UNDER_REVIEW', 'INVALID'])('test completion from %s saves the failing report and skips real delivery', async status => {
- const {session,saveAudit} = await setup(status);
+it.each(['UNDER_REVIEW', 'INVALID'])('test completion from %s saves the failing report and queues a test delivery', async status => {
+ const {record,session,saveAudit} = await setup(status);
  env.ALLOW_TEST_APPROVALS = true;
  vi.mocked(buildApplicationReport).mockResolvedValue({ policy: 'FINAL', engineComplete: true, readyForApproval: false, issues: ['Veri eksik'], calculatedDays: null } as any);
  const response = await request(app).patch('/admin/applications/'+id+'/status').send({ status: 'APPROVED', testApproval: true, note: 'Sentetik veri testi' });
@@ -78,10 +78,21 @@ it.each(['UNDER_REVIEW', 'INVALID'])('test completion from %s saves the failing 
  expect(response.body).toEqual({ status: 'COMPLETED' });
  expect(Application.updateOne).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ $set: { status: 'COMPLETED', testApproval: true, calculatedDays: null } }), { session });
  expect(ValidationReport.updateOne).toHaveBeenCalledWith(expect.anything(), { $set: expect.objectContaining({ readyForApproval: false, issues: ['Veri eksik'] }) }, { upsert: true, session });
- expect(enqueueGoogleForm).not.toHaveBeenCalled();
+ expect(enqueueGoogleForm).toHaveBeenCalledWith(record,session,{testDelivery:true});
  const states = status === 'INVALID' ? ['UNDER_REVIEW', 'APPROVED', 'COMPLETED'] : ['APPROVED', 'COMPLETED'];
  expect(saveAudit.mock.contexts.map(audit => audit.event)).toEqual(states.map(state => 'APPLICATION_STATUS_' + state));
  expect(saveAudit.mock.contexts.map(audit => audit.details?.reason)).toEqual(states.map(() => 'Sentetik veri testi'));
+});
+it.each([false,true])('test completion with a Google Form address accepts optional name confirmation (%s)', async withName => {
+ const {record,session}=await setup('UNDER_REVIEW');
+ Object.assign(record,{googleFormUrl:'https://forms.gle/synthetic'});
+ env.ALLOW_TEST_APPROVALS=true;
+ const approval={status:'APPROVED',testApproval:true,note:'Sentetik veri testi'};
+ const confirmedName={givenName:'Sentetik İpek',familyName:'Öğrenci'};
+ expect((await request(app).patch('/admin/applications/'+id+'/status').send({...approval,...(withName?{confirmedName}:{})})).status).toBe(200);
+ expect(Application.updateOne).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({$set:expect.objectContaining({testApproval:true,...(withName?{confirmedName}:{})})}),{session});
+ if(!withName)expect(vi.mocked(Application.updateOne).mock.calls[0]![1]).not.toHaveProperty('$set.confirmedName');
+ expect(enqueueGoogleForm).toHaveBeenCalledWith(record,session,{testDelivery:true});
 });
 it('requires the explicit reason and disables test approval in production', async () => {
  await setup('UNDER_REVIEW');

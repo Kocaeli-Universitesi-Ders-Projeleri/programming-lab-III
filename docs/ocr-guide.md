@@ -8,9 +8,11 @@ Yerel okumada PDF'nin metin katmanı kullanılır. Metinsiz sayfalar görüntüy
 
 Varsayılan yerel okuma, belgeleri cihazda işler. Model ve WASM dosyaları yerel paketlerden yüklenir. Tesseract, dil modellerini her iş için ayrı bir geçici dizine alır ve normal kapanışta bu dizini temizler. Belge görüntüleri bellekte işlenir.
 
-El yazısı desteğini etkinleştirmek için sunucuda `GOOGLE_VISION_OCR_API_KEY` tanımlayın. Bu ayar, PNG ve JPEG belgelerinin ve PDF'nin ilk üç sayfasının görüntülerini Google Cloud Vision'a gönderir. Kurumda kişisel belge aktarımı için gerekli yetki varsa etkinleştirin. Hizmete erişilemediğinde rapor, yerleşik okuyucunun kullanıldığını gösterir. [Google Cloud Vision el yazısı dokümantasyonu](https://docs.cloud.google.com/vision/docs/handwriting)
+El yazısı desteği için Google Cloud projesine etkin bir faturalandırma hesabı bağlayın ve Cloud Vision API'yi etkinleştirin. Sunucunun `.env` dosyasında `GOOGLE_APPLICATION_CREDENTIALS` değerini servis hesabı JSON dosyasının mutlak yolu olarak ayarlayın. JSON dosyasını proje dizini dışında saklayın ve sunucuyu yeniden başlatın. Servis hesabı yolu boşsa sunucu `GOOGLE_VISION_OCR_API_KEY` ayarını kullanır. [Cloud Vision kurulumu](https://docs.cloud.google.com/vision/docs/setup)
 
-Kurulum mevcut npm install/npm ci üzerinden yapılır; .env değişikliği veya gizli API anahtarı gerekmez. Çalışma ortamı worker threads, WASM, Sharp ve @napi-rs/canvas yerel modülünü desteklemelidir. Dağıtım paketinde tur/eng traineddata.gz, Tesseract worker/WASM dosyaları ve inspectionWorker çıktısı bulunmalıdır. Serverless süre/memory/native modül sınırları ayrıca kabul testi gerektirir; dağıtım değişikliği yapılmadı.
+Bu ayar, PNG ve JPEG belgelerinin ve PDF'nin ilk üç sayfasının görüntülerini Google Cloud Vision'a gönderir. Kurumda kişisel belge aktarımı için gerekli yetki varsa etkinleştirin. Hizmete erişilemediğinde rapor, yerleşik okuyucunun kullanıldığını gösterir. [Google Cloud Vision el yazısı dokümantasyonu](https://docs.cloud.google.com/vision/docs/handwriting)
+
+Yerel OCR kurulumu için mevcut npm install/npm ci yeterlidir. Çalışma ortamı worker threads, WASM, Sharp ve @napi-rs/canvas yerel modülünü desteklemelidir. Dağıtım paketinde tur/eng traineddata.gz, Tesseract worker/WASM dosyaları ve inspectionWorker çıktısı bulunmalıdır. Serverless süre/memory/native modül sınırları ayrıca kabul testi gerektirir; dağıtım değişikliği yapılmadı.
 
 Mevcut dosya güvenliği OCR'den önce uygulanır. Şifreli/aktif PDF, uygunsuz dosya türü ve piksel limitleri atlanmaz. Belge güvenlik incelemesi 30 saniye kalır; OCR içeren çıkarım worker'ı en fazla 60 saniyedir. Mevcut 256 MB JS heap sınırı ve ağır iş kabul limiti korunur; WASM/native bellek bu JS heap sayısına dahil değildir.
 
@@ -28,7 +30,7 @@ Her belgede en fazla 3 metinsiz PDF sayfasına OCR uygulanır; diğer sayfalar a
 
 TSV'deki en düşük kelime güveni satır puanıdır; aynı alanın adayları arasında da en düşük puan alınır. Kritik alanlarda eşik 95/100: kimlik/öğrenci numarası, doğum/başlangıç/bitiş tarihi, sağlık statüsü ve gün sayısı. Diğer alanlarda eşik 85/100. Bu eşikler muhafazakâr uygulama politikasıdır; kurum örnekleri üzerinde kalibre edilmiş istatistiksel doğruluk oranı değildir.
 
-Güven puanı eksik, geçersiz veya eşik altındaysa OCR alanı güvenilir EXTRACTED sayılamaz. Native metin okuyucularına sahte 100 puanı verilmez; confidence:null ve arayüzde Ölçülmedi gösterilir. Kaynak türü OCR_LINE, sayfa ve piksel koordinatlarıyla kaydedilir; PDF_LINE koordinatları PDF metin uzayındadır. Koordinatlar görsel doğrulama iddiası taşımaz.
+Güven puanı eksik, geçersiz veya eşik altındaysa OCR alanı güvenilir EXTRACTED sayılamaz. Doğrudan metinden okunan alanların güven puanı `null` olur. Arayüz OCR kullanılan sonuçlarda OCR güveni sütununu gösterir. Puanı bulunmayan OCR alanlarında “Ölçülmedi”, doğrudan metinden okunan alanlarda tire gösterilir. OCR_LINE kaynakları sayfa ve piksel koordinatlarıyla kaydedilir. PDF_LINE koordinatları PDF metin uzayındadır. Görsel doğrulama için belgenin kendisini inceleyin.
 
 Kimlik için 11 rakam ve sıfırla başlamama; tarih için gerçek takvim günü; e-posta, telefon ve sayısal alanlar için temel biçim/sınır kontrolü uygulanır. TC checksum, öğrenci profili ve referans eşleştirmesi mevcut FINAL doğrulama akışında ayrıca yapılır. O/0 veya I/1 gibi karakterler otomatik değiştirilmez. Boşluk/etiket bağlamı belirsizse ham metin gösterilir, alan manuel bırakılır.
 

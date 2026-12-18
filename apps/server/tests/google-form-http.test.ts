@@ -8,9 +8,11 @@ import {googleFormRoutes} from '../src/routes/googleForms.js';
 import {Application} from '../src/models/application.js';
 import {GoogleFormSubmission} from '../src/models/GoogleFormSubmission.js';
 import {AuditLog} from '../src/models/auth.js';
+import {env} from '../src/config/env.js';
 const app=express();app.use(express.json());app.use(googleFormRoutes);app.use((e:any,_q:any,r:any,_n:any)=>r.status(e.status||500).json({message:e.message}));
 const id='0123456789abcdef01234568',url='https://forms.gle/synthetic';
 let record:any,job:any,session:any,appWrite:any,jobWrite:any;
+const originalMode={enabled:env.ALLOW_TEST_APPROVALS,environment:env.NODE_ENV};
 beforeEach(()=>{
  record={_id:id,student:'0123456789abcdef01234567',version:1,formVersion:1,status:'COMPLETED'};
  job={_id:id,status:'FAILED',sourceVersion:1};
@@ -19,10 +21,11 @@ beforeEach(()=>{
  vi.spyOn(Application,'findOne').mockImplementation(async()=>record);
  appWrite=vi.spyOn(Application,'updateOne').mockResolvedValue({modifiedCount:1} as any);
  vi.spyOn(GoogleFormSubmission,'findOne').mockImplementation(()=>({session:async()=>job,select:()=>({lean:async()=>job})}) as any);
+ vi.spyOn(GoogleFormSubmission,'init').mockResolvedValue(GoogleFormSubmission);
  jobWrite=vi.spyOn(GoogleFormSubmission,'updateOne').mockResolvedValue({modifiedCount:1} as any);
  vi.spyOn(AuditLog,'create').mockResolvedValue([] as any);
 });
-afterEach(()=>vi.restoreAllMocks());
+afterEach(()=>{env.ALLOW_TEST_APPROVALS=originalMode.enabled;env.NODE_ENV=originalMode.environment;vi.restoreAllMocks();});
 it('student ownership is included in the query and unavailable records return 404',async()=>{
  record=null;const r=await request(app).get('/applications/'+id+'/google-form');
  expect(r.status).toBe(404);expect(Application.findOne).toHaveBeenCalledWith(expect.objectContaining({student:'0123456789abcdef01234567',deletedAt:null}));
@@ -67,4 +70,20 @@ it('no backfill is created and changed sources are rejected',async()=>{
  expect((await send()).status).toBe(409);
  job={_id:id,status:'FAILED',sourceVersion:2};
  expect((await send()).status).toBe(409);expect(jobWrite).not.toHaveBeenCalled();
+});
+it('an administrator can explicitly queue an older completed test application only in test-enabled environments',async()=>{
+ env.ALLOW_TEST_APPROVALS=true;env.NODE_ENV='test';
+ record.testApproval=true;record.data={name:'Sentetik İpek Öğrenci'};record.googleFormUrl=url;job=null;
+ const confirmedName={givenName:'Sentetik İpek',familyName:'Öğrenci'};
+ const endpoint='/admin/applications/'+id+'/google-form/retry';
+ const body={reason:'Synthetic test delivery',confirmedName,testDelivery:true};
+ expect((await request(app).get('/applications/'+id+'/google-form').set('x-role','ROLE_ADMIN')).body.testDeliveryAllowed).toBe(true);
+ expect((await request(app).get('/applications/'+id+'/google-form')).body.testDeliveryAllowed).toBe(false);
+ expect((await request(app).post(endpoint).set('x-role','ROLE_ADMIN').send({reason:body.reason})).status).toBe(409);
+ expect((await request(app).post(endpoint).set('x-role','ROLE_ADMIN').send(body)).status).toBe(202);
+ expect(jobWrite).toHaveBeenCalledWith({application:id},{$setOnInsert:expect.objectContaining({testDelivery:true,formUrl:url,requestId:id,status:'PENDING'})},{upsert:true,session,runValidators:true});
+ expect(appWrite).toHaveBeenCalledWith(expect.objectContaining({status:'COMPLETED'}),{$inc:{version:1},$set:{confirmedName}},{session});
+ env.NODE_ENV='production';
+ expect((await request(app).post(endpoint).set('x-role','ROLE_ADMIN').send(body)).status).toBe(409);
+ expect(jobWrite).toHaveBeenCalledTimes(1);
 });

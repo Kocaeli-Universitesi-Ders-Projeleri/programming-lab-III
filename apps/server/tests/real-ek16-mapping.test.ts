@@ -70,6 +70,32 @@ it('gerçek şablonun bellek içi dolu kopyasında üç tabloyu ve Türkçe veri
   expect(field(result,'employerName').sourceLocation).toMatchObject({table:3,row:1,column:2});
   expect(result.extractedFields.some(f=>f.fieldName==='workingDays')).toBe(false);
 });
+it('iki adres hücresinden ayrı ayrı altı bileşeni çıkarır ve özgün adresi korur', async () => {
+  const address = 'Örnek Mahallesi Test Sokak No:1 D:2 İzmit Kocaeli';
+  const companyAddress = 'Merkez Mah. Üniversite Cd. No:12/4, Gebze / Kocaeli';
+  const result = await extract([[0,4,1,address], [1,7,1,companyAddress]]);
+  const expected = {
+    address, neighborhood: 'Örnek Mahallesi', street: 'Test Sokak', buildingNumber: '1', apartmentNumber: '2', district: 'İzmit', city: 'Kocaeli',
+    companyAddress, companyNeighborhood: 'Merkez Mah.', companyStreet: 'Üniversite Cd.', companyBuildingNumber: '12', companyApartmentNumber: '4', companyDistrict: 'Gebze', companyCity: 'Kocaeli',
+  };
+  for (const [key, value] of Object.entries(expected)) {
+    expect(field(result, key), key).toMatchObject({ normalizedValue: value, extractionStatus: 'EXTRACTED', confidence: null, reviewRequired: false });
+  }
+  expect(field(result, 'neighborhood').sourceLocation).toEqual(field(result, 'address').sourceLocation);
+  expect(field(result, 'companyApartmentNumber').sourceLocation).toEqual(field(result, 'companyAddress').sourceLocation);
+});
+it('adresin yazılmamış bileşenlerini tahmin etmez ve açık müstakil bilgisini okur', async () => {
+  const result = await extract([[0,4,1,'Örnek Mah. Test Sokak No:1 A Blok'], [1,7,1,'Merkez Mah. Test Cad. No:2 Müstakil Kocaeli/Gebze']]);
+  expect(field(result, 'apartmentNumber')).toMatchObject({ normalizedValue: null, extractionStatus: 'MISSING' });
+  expect(field(result, 'district').extractionStatus).toBe('MISSING');
+  expect(field(result, 'city').extractionStatus).toBe('MISSING');
+  expect(field(result, 'companyApartmentNumber')).toMatchObject({ normalizedValue: 'Müstakil', extractionStatus: 'EXTRACTED' });
+  expect(field(result, 'companyDistrict').normalizedValue).toBe('Gebze');
+  expect(field(result, 'companyCity').normalizedValue).toBe('Kocaeli');
+  const incomplete = await extract();
+  expect(field(incomplete, 'district').extractionStatus).toBe('MISSING');
+  expect(field(incomplete, 'companyCity').extractionStatus).toBe('MISSING');
+});
 it('birleşik kimlik hücresinde uyruk yoksa TC varsaymaz',async()=>{
   const result=await extract([[0,0,1,'10000000146']]);
   expect(field(result,'identityNumber').extractionStatus).toBe('EXTRACTED');
@@ -118,9 +144,11 @@ it('orijinal Ek-16/Ek-17 dosyaları bütün test kopyalamalarında korunur',asyn
 
 it('gerçek şablonun sentetik dolu kopyası mevcut güvenlik ve worker akışından geçer',async()=>{
   const {inspectDocument,inspectExtraction}=await import('../src/services/inspection.js');
-  const bytes=await fixture();
+  const bytes=await fixture([[0,4,1,'Örnek Mahallesi Test Sokak No:1 D:2 İzmit Kocaeli'], [1,7,1,'Merkez Mah. Üniversite Cd. No:12/4, Gebze/Kocaeli']]);
   await expect(inspectDocument(bytes,'ek16.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document')).resolves.toMatchObject({ext:'docx'});
   const result=await inspectExtraction(bytes,'ek16.docx','application/vnd.openxmlformats-officedocument.wordprocessingml.document');
   expect(result.templateVersion).toBe(REAL_TEMPLATE_VERSION);
   expect(field(result,'employerName').normalizedValue).toBe('Çağrı Öztürk');
+  expect(field(result,'district').normalizedValue).toBe('İzmit');
+  expect(field(result,'companyApartmentNumber').normalizedValue).toBe('4');
 },30000);

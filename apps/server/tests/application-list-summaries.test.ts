@@ -16,3 +16,10 @@ it('no job is not a queued success; stale extraction is not shown as current',as
  const [row]=await applicationListSummaries([{_id:'a',documentVersion:2,document:{_id:'d'}}]);
  expect(row.googleForm.status).toBe('NOT_CREATED');expect(row.ocr).toBeNull();
 });
+it('test records with a delivery job show its actual status',async()=>{
+ vi.spyOn(GoogleFormSubmission,'find').mockReturnValue({select:()=>({lean:async()=>[{application:'a',status:'PENDING',sourceVersion:1}]})} as any);
+ vi.spyOn(DocumentExtraction,'find').mockReturnValue({select:()=>({lean:async()=>[]})} as any);
+ const [queued,skipped]=await applicationListSummaries([{_id:'a',testApproval:true,formVersion:1},{_id:'b',testApproval:true,formVersion:1}]);
+ expect(queued.googleForm.status).toBe('PENDING');
+ expect(skipped.googleForm.status).toBe('SKIPPED_TEST');
+});

@@ -26,7 +26,7 @@ Arayüz http://localhost:5173 adresindedir. API durumu http://localhost:4000/api
 
 Yerel sunucuda `ALLOW_TEST_APPROVALS=true` ayarıyla admin panelinden başvuruyu açın. **İncelemeyi başlat** düğmesini kullanıp bir test gerekçesi girin ve **Test için onayla ve tamamla** düğmesine basın. Hatalı / Eksik durumundaki başvuruda test işlemi doğrudan kullanılabilir. Başvuru geçmişine onay ve tamamlama yazılır. Doğrulama bulguları raporda görünür.
 
-**Tamamlanan belgeler** sayfasından test başvurusunu seçip Ek-17 indirebilirsiniz. Test dosyası `TEST` başlığıyla üretilir ve hesaplanmış staj günü bulunamadığında formdaki beyan edilen gün kullanılır. Test başvuruları Google Form gönderimine alınmaz.
+**Tamamlanan belgeler** sayfasından test başvurusunu seçip Ek-17 indirebilirsiniz. Test dosyası `TEST` başlığıyla üretilir ve hesaplanmış staj günü bulunamadığında formdaki beyan edilen gün kullanılır. Yerel test onayı yeni başvuruyu Google Form gönderim kuyruğuna da alır. Önceden tamamlanmış test başvurularının gönderimini komisyon detay ekranından başlatabilir.
 
 ## Final özellikleri
 

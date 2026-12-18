@@ -5,9 +5,11 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {ApplicationGoogleForm} from './ApplicationGoogleForm';
 import {api} from '../services/api';
 import Swal from 'sweetalert2';
+import {confirmAction} from '../components/confirm';
 vi.mock('../services/api',()=>({api:{get:vi.fn(),put:vi.fn(),post:vi.fn()}}));
 vi.mock('sonner',()=>({toast:{success:vi.fn(),error:vi.fn()}}));
 vi.mock('sweetalert2',()=>({default:{fire:vi.fn()}}));
+vi.mock('../components/confirm',()=>({confirmAction:vi.fn()}));
 afterEach(()=>{cleanup();vi.clearAllMocks();});
 function show(submission:any=null,admin=false,completed=true){
  vi.mocked(api.get).mockResolvedValue({data:{url:null,configured:false,submission}});
@@ -41,4 +43,23 @@ it('admin retry requires a reason and queues the same application',async()=>{
  await user.type(screen.getByRole('textbox',{name:'Yeniden deneme gerekçesi'}),'Synthetic retry reason');await user.click(button);
  await vi.waitFor(()=>expect(api.post).toHaveBeenCalledWith('/admin/applications/synthetic/google-form/retry',{reason:'Synthetic retry reason'}));
  expect(screen.queryByText('Gönderildi ve makbuz doğrulandı')).toBeNull();
+});
+it('admin can queue a completed test application with explicit confirmation',async()=>{
+ vi.mocked(api.get).mockResolvedValue({data:{url:'https://forms.gle/synthetic',configured:true,submission:null,testApproval:true,testDeliveryAllowed:true}});
+ vi.mocked(api.post).mockResolvedValue({data:{}});
+ vi.mocked(confirmAction).mockResolvedValue(true);
+ render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><ApplicationGoogleForm id="synthetic" completed admin fullName="Sentetik İpek Öğrenci"/></QueryClientProvider>);
+ const button=await screen.findByRole('button',{name:'Test başvurusunu Google Form’a gönder'}) as HTMLButtonElement;
+ const user=userEvent.setup();
+ expect(button.disabled).toBe(true);
+ await user.type(screen.getByRole('textbox',{name:'Test gönderimi gerekçesi'}),'Synthetic delivery test');
+ await user.click(button);
+ await vi.waitFor(()=>expect(api.post).toHaveBeenCalledWith('/admin/applications/synthetic/google-form/retry',{reason:'Synthetic delivery test',testDelivery:true}));
+ expect(confirmAction).toHaveBeenCalled();
+});
+it('test jobs show their real delivery state',async()=>{
+ vi.mocked(api.get).mockResolvedValue({data:{url:'https://forms.gle/synthetic',configured:true,submission:{status:'SUCCESS',attempts:1,receipt:'receipt'},testApproval:true,testDeliveryAllowed:true}});
+ render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><ApplicationGoogleForm id="synthetic" completed admin/></QueryClientProvider>);
+ await screen.findByText('Gönderildi ve makbuz doğrulandı');
+ expect(screen.queryByRole('button',{name:'Test başvurusunu Google Form’a gönder'})).toBeNull();
 });

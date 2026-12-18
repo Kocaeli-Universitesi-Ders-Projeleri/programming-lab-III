@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { residenceAddressComponents, companyAddressComponents } from '@kou/shared';
 import { applyConfidence,manualVisualChecks } from './quality.js';
 import type { DocumentExtractionResult, ExtractedField, ExtractionSegment } from '@kou/shared';
 import { canonicalEk16, REAL_TEMPLATE_VERSION } from './realEk16Mapping.js';
@@ -15,8 +16,8 @@ const definitions: { key: string; group: Group; labels: string[] }[] = [
   { key: 'previousInternshipDays', group: 'student', labels: ['Önceden yapılan staj günü', 'Önceki staj günü', 'Daha önce yaptığı staj gün sayısı'] },
   { key: 'email', group: 'student', labels: ['E-posta', 'E posta', 'E-mail'] },
   { key: 'phone', group: 'student', labels: ['Telefon', 'Telefon no'] },
-  { key: 'address', group: 'student', labels: ['İkametgâh adresi', 'Adres'] },
-  { key: 'healthStatus', group: 'student', labels: ['Sağlık yardımı statüsü'] },
+  { key: 'address', group: 'student', labels: ['İkametgâh adresi', 'İkametgah adresi', 'Adres'] },
+  { key: 'healthStatus', group: 'student', labels: ['Sağlık yardımı statüsü', 'Sağlık yardım statüsü'] },
   { key: 'companyName', group: 'company', labels: ['İşyeri adı'] },
   { key: 'serviceArea', group: 'company', labels: ['Hizmet alanı'] },
   { key: 'abroad', group: 'company', labels: ['Yurt dışı stajı'] },
@@ -70,6 +71,22 @@ function normalizedValue(key: string, raw: string): string | null {
   if (['abroad', 'paid'].includes(key)) return labelKey(value) === 'evet' ? 'true' : labelKey(value) === 'hayır' ? 'false' : null;
   return value;
 }
+
+function addressFields(address: ExtractedField): ExtractedField[] {
+  const readable = address.extractionStatus === 'EXTRACTED' || address.extractionStatus === 'LOW_CONFIDENCE';
+  const raw = readable ? address.rawValue : '';
+  const parts = address.fieldName === 'address' ? residenceAddressComponents(raw) : companyAddressComponents(raw);
+  return Object.entries(parts).map(([fieldName, value]) => ({
+    fieldName,
+    rawValue: value,
+    normalizedValue: value || null,
+    sourceLocation: address.sourceLocation,
+    extractionStatus: value ? address.extractionStatus : address.extractionStatus === 'AMBIGUOUS' ? 'AMBIGUOUS' : 'MISSING',
+    confidence: value ? address.confidence : null,
+    reviewRequired: !value || address.reviewRequired,
+  }));
+}
+
 export function mapFields(segments: ExtractionSegment[], canonical = canonicalEk16(segments)) {
   segments = canonical?.fields ?? segments;
   // PDF lines can contain several label/value pairs in separate columns.
@@ -83,7 +100,12 @@ export function mapFields(segments: ExtractionSegment[], canonical = canonicalEk
       if (!isLabel(token)) continue;
       let text = token;
       const inlineValue = token.includes(':') && token.slice(token.indexOf(':') + 1).trim();
-      if (!inlineValue && tokens[i + 1] && !isLabel(tokens[i + 1]!)) text = token.replace(/:\s*$/, '') + '\t' + tokens[++i];
+      const addressLabel = definitions.some(field => ['address', 'companyAddress'].includes(field.key) && field.labels.some(alias => labelKey(alias) === labelKey(token.split(':')[0]!)));
+      if (addressLabel) {
+        const values: string[] = [];
+        while (tokens[i + 1] && !isLabel(tokens[i + 1]!) && !heading(tokens[i + 1]!)) values.push(tokens[++i]!);
+        if (values.length) text = token.replace(/:\s*$/, '') + (inlineValue ? ' ' : '\t') + values.join(' ');
+      } else if (!inlineValue && tokens[i + 1] && !isLabel(tokens[i + 1]!)) text = token.replace(/:\s*$/, '') + '\t' + tokens[++i];
       parts.push({ text, location: segment.location, ...(segment.confidence!==undefined?{confidence:segment.confidence}:{}) });
     }
     return parts.length ? parts : [segment];
@@ -103,7 +125,7 @@ export function mapFields(segments: ExtractionSegment[], canonical = canonicalEk
     }
     const values = candidates.get(field.key) ?? []; values.push({ value: isEmpty(value) ? '' : value, segment }); candidates.set(field.key, values);
   }
-  return definitions.map((definition): ExtractedField => {
+  const fields = definitions.map((definition): ExtractedField => {
     const matches = candidates.get(definition.key) ?? [], filled = matches.filter(match => match.value);
     const distinct = new Set(filled.map(match => normalizedValue(definition.key, match.value)));
     if (distinct.size > 1 || (filled.length && matches.some(match => !match.value))) return { fieldName: definition.key, rawValue: '', normalizedValue: null, sourceLocation: null, extractionStatus: 'AMBIGUOUS' };
@@ -112,6 +134,7 @@ export function mapFields(segments: ExtractionSegment[], canonical = canonicalEk
     const normalized = normalizedValue(definition.key, candidate.value);
     return applyConfidence({ fieldName: definition.key, rawValue: candidate.value, normalizedValue: normalized, sourceLocation: candidate.segment.location, extractionStatus: normalized === null ? 'INVALID' : 'EXTRACTED' },filled.map(m=>m.segment.confidence??0),filled.some(m=>m.segment.location.kind==='OCR_LINE'));
   });
+  return fields.flatMap(field => ['address', 'companyAddress'].includes(field.fieldName) ? [field, ...addressFields(field)] : [field]);
 }
 export function extractionResult(extractorName: string, segments: ExtractionSegment[], errors: string[] = [], method?:DocumentExtractionResult['recognitionMethod']): DocumentExtractionResult {
   const rawText = segments.map(segment => segment.text).join('\n');
@@ -120,8 +143,8 @@ export function extractionResult(extractorName: string, segments: ExtractionSegm
   const extractedFields = mapFields(segments, canonical), populated = extractedFields.filter(field => field.extractionStatus === 'EXTRACTED').length;
   const hasOcr=segments.some(s=>s.location.kind==='OCR_LINE');
   const manualReviewFields = manualVisualChecks.map(field => ({ ...field, observed: canonical?.visualChecks[field.fieldName] }));
-  return { recognitionMethod:method??(hasOcr?(segments.some(s=>s.location.kind!=='OCR_LINE')?'MIXED':'OCR'):'TEXT_LAYER'), manualReviewFields, extractorName, extractorVersion: '1.3.0', templateVersion: canonical ? REAL_TEMPLATE_VERSION : TEMPLATE_VERSION, templateVerified: false,
-    status: !rawText.trim() ? 'EXTRACTION_UNAVAILABLE' : populated === definitions.length ? 'EXTRACTED' : 'PARTIAL',
+  return { recognitionMethod:method??(hasOcr?(segments.some(s=>s.location.kind!=='OCR_LINE')?'MIXED':'OCR'):'TEXT_LAYER'), manualReviewFields, extractorName, extractorVersion: '1.4.0', templateVersion: canonical ? REAL_TEMPLATE_VERSION : TEMPLATE_VERSION, templateVerified: false,
+    status: !rawText.trim() ? 'EXTRACTION_UNAVAILABLE' : populated === extractedFields.length ? 'EXTRACTED' : 'PARTIAL',
     rawText, extractedFields, fieldSources: segments, extractionErrors: [...errors, canonical ? 'Ek-16 tablo yerleşimi tanındı.' : 'Ek-16 tablo yerleşimi otomatik olarak tanınamadı.', ...(!rawText.trim() ? ['Okunabilir metin bulunamadı; alanlar manuel incelenmelidir.'] : !populated ? ['Metin okundu; güvenilir etiket/değer eşlemesi bulunamadı.'] : [])] };
 }
 export function unavailableExtraction(message: string): DocumentExtractionResult {

@@ -45,7 +45,18 @@ Ad ve soyadı komisyon, Google Form adresi bulunan başvurunun normal onayında 
 
 Öğrenci numarası, telefon ve e-posta için kısa yanıt soruları kullanın. Telefon ile öğrenci numarası metin olarak aktarılır. Birleşik işletme ve kimlik/uyruk alanlarına çok satırlı yanıt için paragraf sorusu ekleyin. Uygulamada devam kaydı bulunmadığı için **Devam Etmediği Günler** sorusunu Google Form’da isteğe bağlı açın. Ek-17 sıra numarası, düzenleyen bilgileri ve imza belgenin düzenine aittir.
 
-Metin, paragraf, çoktan seçmeli, açılır liste, onay kutusu ve tarih soruları desteklenir. Tarih alanı YYYY-MM-DD, onay kutusu değeri dizi olmalıdır. Boş kaynak değeri, eşlenmemiş zorunlu soru veya desteklenmeyen soru türü gönderimi engeller. Uygulamadaki workingDays sayıları Form seçenekleri ile otomatik aynı kabul edilmez; dönüştürme gerekiyorsa açık eşleme ayrıca geliştirilmelidir. Dosya yükleme, grid, sınav/puan ve görsel belge gönderimi bu sürümde desteklenmez.
+Metin, paragraf, çoktan seçmeli, açılır liste, onay kutusu ve tarih soruları desteklenir. Tarih alanı YYYY-MM-DD, onay kutusu değeri dizi olmalıdır. Boş kaynak değeri, eşlenmemiş zorunlu soru veya desteklenmeyen soru türü gönderimi engeller. Uygulamadaki workingDays sayıları Form seçenekleri ile otomatik aynı kabul edilmez; dönüştürme gerekiyorsa açık eşleme ayrıca geliştirilmelidir. Grid ve sınav/puan soruları desteklenmez.
+
+### Ek-16 belgesinin Drive üzerinden gönderimi
+
+Google Forms'un dosya yükleme sorusuna Apps Script ile doğrudan dosya yanıtı oluşturmak mümkün değildir. İsteğe bağlı belge aktarımı, SHA-256 doğrulaması yapılmış orijinal Ek-16 dosyasını kurumun Drive klasörüne yükler ve Form'daki ayrı metin sorusuna dosya bağlantısını yazar.
+
+1. `prepareBridgeMapping` çalıştırılarak teknik başvuru kimliği oluşturulabilir ve soru kimlikleri listelenebilir. `FIELD_MAP_JSON` değerini gerçek sorulara göre doldurun.
+2. Güncel `Code.gs` içinde `prepareBridgeDocumentUpload` fonksiyonunu editörden çalıştırın. Drive iznini onaylayın. Fonksiyon özel bir klasör oluşturur veya mevcut `DRIVE_FOLDER_ID` klasörünü kullanır, Ek-16 belge bağlantısı metin sorusunu oluşturur ve ilgili kimlikleri Script Properties'e ekler.
+3. Formdaki önceki dosya yükleme sorusunu isteğe bağlı bırakın. Tek bir dosya yükleme sorusu varsa hazırlık fonksiyonu kimliğini `DOCUMENT_FILE_UPLOAD_ITEM_ID` olarak kaydeder. Birden fazla soru varsa aktarılacak sorunun kimliğini açıkça seçin.
+4. Güncel kodu mevcut web uygulamasında yeni sürüm olarak dağıtın. Backend ortamında `GOOGLE_FORM_INCLUDE_DOCUMENT=true` ayarını açın ve sunucuyu yeniden başlatın.
+
+Belge aktarımı açıkken backend önce köprünün yeni protokolü desteklediğini kontrol eder. Dosya içeriği mevcut özel depolama alanından okunur ve kayıtlı özetle doğrulanır. Drive'da aynı başvuru ve dosya için tek dosya kullanılır. Google Form makbuzu ve Drive dosya kimliği doğrulanmadan başarılı gönderim kaydedilmez. Hazırlık fonksiyonu klasörün veya dosyanın paylaşım ayarlarını herkese açık hale getirmez.
 
 4. Script'i kurum hesabı olarak çalışacak web uygulaması şeklinde yayınlayın. Backend sunucusunun Google oturumu bulunmadığından erişim politikası bu sunucudan isteğe izin vermelidir; kurum politikası bunu yasaklıyorsa bu yöntem kullanılamaz. Script Form erişim izinlerini kurum yöneticisi onaylamalıdır.
 5. Backend ortamına GOOGLE_FORM_BRIDGE_URL olarak HTTPS script.google.com/macros/s/.../exec adresini ve GOOGLE_FORM_BRIDGE_TOKEN değerini ekleyin. Gerçek .env bu çalışma sırasında değiştirilmedi. Yeni ortam değerleri için backend yeniden başlatılmalıdır.
@@ -57,7 +68,7 @@ Worker apps/server/src/index.ts içinden başlar; 15 saniyede bir tek iş alır.
 
 COMPLETED geçişi ile gönderim işi aynı MongoDB transaction'ına yazılır. Dış servis çağrısı transaction dışında yapılır. Uygulama başına tekil kayıt ve sabit requestId kullanılır. Worker iki dakikalık lease ile işi atomik alır; sonuç aynı leaseToken ile yazılır. Script bir kilit altında önce saklı makbuzu, sonra Form'un gerçek yanıtlarındaki teknik kimliği kontrol eder. Google gönderimi gerçekleşip yanıt veya makbuz yazımı kesilirse tekrar deneme önceki yanıtın makbuzunu geri alır.
 
-Test onayıyla tamamlanan başvurular Google Form gönderim kuyruğuna alınmaz. Gerçek gönderimi sınamak için ayrı bir test Form'u ve normal doğrulamadan geçen sentetik başvuru kullanın.
+Test onayı etkin olan geliştirme ortamında yeni test onayları Google Form gönderim kuyruğuna alınır. Test gönderimlerinin gerçek Form yanıtı oluşturması nedeniyle ayrı bir test Form'u ve sentetik veriler kullanılmalıdır. Önceden tamamlanan test başvurularını komisyon detay ekranındaki test gönderimi işlemiyle tek tek kuyruğa alabilir. Test gönderimi üretim ortamında kapalıdır. Hesaplanan staj günü yoksa test gönderiminde beyan edilen gün kullanılır. Ad ve soyad doğrulanmadıysa test gönderiminde tam adın son kelimesi soyad olarak kullanılır.
 
 Form'un teknik kimlik yanıtlarının silinmesi/değiştirilmesi veya Script Properties'in temizlenmesi yinelenen gönderim korumasını zayıflatır. Mutlak bir dış servis transaction garantisi verilmez. Script Properties depolaması ve Apps Script çalışma/kilit kotaları vardır; büyüyen yanıt listesinde tarama maliyeti yükselir. Yüksek hacim için kurum kotası ve saklama tasarımı ayrıca değerlendirilmelidir.
 
