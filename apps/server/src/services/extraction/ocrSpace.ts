@@ -2,6 +2,7 @@ import sharp from 'sharp';
 import { z } from 'zod';
 import type { ExtractionSegment } from '@kou/shared';
 import { env } from '../../config/env.js';
+import { mapFields } from './fieldMapping.js';
 
 const responseSchema = z.object({
   OCRExitCode: z.union([z.number(), z.string()]),
@@ -16,7 +17,7 @@ class OcrSpaceError extends Error {}
 
 export class OcrSpaceOcr {
   readonly engine = 'OCR_SPACE' as const;
-  private readonly deadline = Date.now() + 45000;
+  private readonly deadline = Date.now() + 65000;
 
   get configured() { return Boolean(env.OCR_SPACE_API_KEY); }
 
@@ -35,6 +36,30 @@ export class OcrSpaceOcr {
     if (image.length > 950000) image = await prepared.resize({ width: 1600, height: 2200, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 45 }).toBuffer();
     if (image.length > 950000) throw new OcrSpaceError('Belge OCR.space ücretsiz dosya boyutu sınırına sığmadı.');
 
+    const fullPage = await this.requestImage(image, page);
+    if (mapFields(fullPage).some(field => field.normalizedValue !== null)) return fullPage;
+
+    // A full-page response may contain only the header of a dense scanned form.
+    // Overlapping crops preserve the rows near the division between the two regions.
+    const { width, height } = await sharp(image).metadata();
+    if (Math.max(width, height) < 800) return fullPage;
+    const vertical = height >= width;
+    const length = vertical ? height : width;
+    const firstEnd = Math.ceil(length * 0.60), secondStart = Math.floor(length * 0.45);
+    const regions = vertical
+      ? [{ left: 0, top: 0, width, height: firstEnd }, { left: 0, top: secondStart, width, height: height - secondStart }]
+      : [{ left: 0, top: 0, width: firstEnd, height }, { left: secondStart, top: 0, width: width - secondStart, height }];
+    const crops = await Promise.allSettled(regions.map(async region => {
+      const crop = await sharp(image).extract(region).jpeg({ quality: 78 }).toBuffer();
+      return this.requestImage(crop.length <= 950000 ? crop : await sharp(crop).jpeg({ quality: 45 }).toBuffer(), page);
+    }));
+    const recovered = crops.flatMap(result => result.status === 'fulfilled' ? result.value : []);
+    if (!recovered.length && crops[0]?.status === 'rejected') throw crops[0].reason;
+    return mapFields(recovered).some(field => field.normalizedValue !== null) ? recovered : [...fullPage, ...recovered];
+  }
+
+  private async requestImage(image: Buffer, page: number): Promise<ExtractionSegment[]> {
+    if (image.length > 950000) throw new OcrSpaceError('Belge OCR.space ücretsiz dosya boyutu sınırına sığmadı.');
     const remaining = this.deadline - Date.now();
     if (remaining <= 0) throw new OcrSpaceError('OCR.space toplam analiz süre sınırını aştı.');
 
@@ -46,7 +71,7 @@ export class OcrSpaceOcr {
     body.append('isOverlayRequired', 'false');
     const response = await fetch('https://api.ocr.space/parse/image', {
       method: 'POST', headers: { apikey: env.OCR_SPACE_API_KEY }, body,
-      redirect: 'error', signal: AbortSignal.timeout(remaining),
+      redirect: 'error', signal: AbortSignal.timeout(Math.min(35000, remaining)),
     });
     if (response.status === 401 || response.status === 403) throw new OcrSpaceError('OCR.space API anahtarı veya erişim yetkisi geçersiz.');
     if (response.status === 429) throw new OcrSpaceError('OCR.space ücretsiz istek kotası aşıldı.');

@@ -14,39 +14,42 @@ const definitions: { key: string; group: Group; labels: string[] }[] = [
   { key: 'birthDate', group: 'student', labels: ['Doğum tarihi'] },
   { key: 'academicYear', group: 'student', labels: ['Öğretim yılı'] },
   { key: 'previousInternshipDays', group: 'student', labels: ['Önceden yapılan staj günü', 'Önceki staj günü', 'Daha önce yaptığı staj gün sayısı'] },
-  { key: 'email', group: 'student', labels: ['E-posta', 'E posta', 'E-mail'] },
+  { key: 'email', group: 'student', labels: ['E-posta', 'E posta', 'E-mail', 'E-posta adresi'] },
   { key: 'phone', group: 'student', labels: ['Telefon', 'Telefon no'] },
   { key: 'address', group: 'student', labels: ['İkametgâh adresi', 'İkametgah adresi', 'Adres'] },
   { key: 'healthStatus', group: 'student', labels: ['Sağlık yardımı statüsü', 'Sağlık yardım statüsü'] },
-  { key: 'companyName', group: 'company', labels: ['İşyeri adı'] },
+  { key: 'companyName', group: 'company', labels: ['İşyeri adı', 'Adı'] },
   { key: 'serviceArea', group: 'company', labels: ['Hizmet alanı'] },
-  { key: 'abroad', group: 'company', labels: ['Yurt dışı stajı'] },
+  { key: 'abroad', group: 'company', labels: ['Yurt dışı stajı', 'Yurtdışı stajı mı?', 'Yurtdışı stajımı? (E/H)'] },
   { key: 'startDate', group: 'company', labels: ['Staj başlangıç tarihi', 'Staj başlama tarihi', 'Başlangıç tarihi'] },
   { key: 'endDate', group: 'company', labels: ['Staj bitiş tarihi', 'Bitiş tarihi'] },
   { key: 'declaredDays', group: 'company', labels: ['Staj gün sayısı'] },
   { key: 'companyPhone', group: 'company', labels: ['İşyeri telefonu', 'Telefon', 'Telefon no'] },
-  { key: 'fax', group: 'company', labels: ['Faks', 'Fax'] },
-  { key: 'companyEmail', group: 'company', labels: ['İşyeri e-postası', 'E-posta', 'E posta', 'E-mail'] },
+  { key: 'fax', group: 'company', labels: ['Faks', 'Fax', 'Faks No'] },
+  { key: 'companyEmail', group: 'company', labels: ['İşyeri e-postası', 'E-posta', 'E posta', 'E-mail', 'E-posta adresi'] },
   { key: 'website', group: 'company', labels: ['Web adresi', 'Web sitesi'] },
   { key: 'employeeCount', group: 'company', labels: ['Çalışan sayısı'] },
   { key: 'engineerCount', group: 'company', labels: ['Mühendis sayısı'] },
   { key: 'engineerDepartments', group: 'company', labels: ['Mühendislerin mezun olduğu bölümler'] },
-  { key: 'paid', group: 'company', labels: ['Ücret alma durumu'] },
+  { key: 'paid', group: 'company', labels: ['Ücret alma durumu', 'Ücret alıyor mu? (E / H) - (**)'] },
   { key: 'companyAddress', group: 'company', labels: ['İşyeri adresi', 'Adres bilgisi', 'Adres'] },
   { key: 'employerName', group: 'employer', labels: ['Yetkili ad soyad', 'İşveren ad soyad', 'Ad soyad', 'Adı soyadı'] },
-  { key: 'employerTitle', group: 'employer', labels: ['Görev/unvan', 'Görev / unvan', 'Görev', 'Unvan'] },
+  { key: 'employerTitle', group: 'employer', labels: ['Görev/unvan', 'Görev / unvan', 'Görev', 'Unvan', 'Görev / Unvanı'] },
   { key: 'employerPhone', group: 'employer', labels: ['Yetkili telefonu', 'Telefon', 'Telefon no'] },
-  { key: 'employerEmail', group: 'employer', labels: ['Yetkili e-postası', 'E-posta', 'E posta', 'E-mail'] },
+  { key: 'employerEmail', group: 'employer', labels: ['Yetkili e-postası', 'E-posta', 'E posta', 'E-mail', 'E-posta adresi'] },
 ];
-const labelKey = (text: string) => text.normalize('NFKC').toLocaleLowerCase('tr-TR').replace(/[.:]/g, '').replace(/\s+/g, ' ').trim();
+const labelKey = (text: string) => text.normalize('NFKC').toLocaleLowerCase('tr-TR').replace(/[.:*]/g, '').replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ').trim();
+const identityLabel = labelKey('T.C. KİMLİK NO/ UYRUĞU');
+const contactLabel = labelKey('E-POSTA ADRESİ /TELEFON NO');
 const isEmpty = (value: string) => !value.trim() || /^[\s._…\-–—]+$/.test(value);
 function heading(text: string): Group | undefined {
   const key = labelKey(text);
-  if (/^(işveren|yetkili|işveren \/ yetkili) bilgileri$/.test(key) || key === 'işveren veya yetkilinin') return 'employer';
+  if (/^(işveren|yetkili|işveren\/yetkili) bilgileri$/.test(key) || key === 'işveren veya yetkilinin') return 'employer';
   if (key === 'işyeri bilgileri' || key === 'staj yapılan yerin') return 'company';
   if (key === 'öğrenci bilgileri' || key === 'öğrencinin') return 'student';
 }
 function fieldFor(label: string, group: Group) {
+  if (labelKey(label) === 'adı' && group !== 'company') return undefined;
   const matches = definitions.filter(field => field.labels.some(alias => labelKey(alias) === labelKey(label)));
   return matches.find(field => field.group === group) ?? (matches.length === 1 ? matches[0] : undefined);
 }
@@ -68,7 +71,7 @@ function normalizedValue(key: string, raw: string): string | null {
     if(!Number.isFinite(n)||key!=='declaredDays'&&!Number.isInteger(n)||key==='healthStatus'&&(n<1||n>6)||key==='employeeCount'&&n<1||key==='declaredDays'&&(n<=0||n>367||n*2%1!==0))return null;
     return String(n);
   }
-  if (['abroad', 'paid'].includes(key)) return labelKey(value) === 'evet' ? 'true' : labelKey(value) === 'hayır' ? 'false' : null;
+  if (['abroad', 'paid'].includes(key)) return ['evet','e'].includes(labelKey(value)) ? 'true' : ['hayır','h'].includes(labelKey(value)) ? 'false' : null;
   return value;
 }
 
@@ -94,9 +97,13 @@ export function mapFields(segments: ExtractionSegment[], canonical = canonicalEk
   segments = segments.flatMap(segment => {
     if (!['PDF_LINE','OCR_LINE'].includes(segment.location.kind) || !segment.text.includes('\t') || heading(segment.text)) return [segment];
     const tokens = segment.text.split('\t'), parts: ExtractionSegment[] = [];
-    const isLabel = (text: string) => definitions.some(field => field.labels.some(alias => labelKey(alias) === labelKey(text.split(':')[0]!)));
+    const isLabel = (text: string) => {
+      const key = labelKey(text.split(':')[0]!);
+      return key === identityLabel || key === contactLabel || definitions.some(field => field.labels.some(alias => labelKey(alias) === key));
+    };
     for (let i = 0; i < tokens.length; i++) {
       const token = tokens[i]!;
+      if (heading(token)) { parts.push({ ...segment, text: token }); continue; }
       if (!isLabel(token)) continue;
       let text = token;
       const inlineValue = token.includes(':') && token.slice(token.indexOf(':') + 1).trim();
@@ -105,25 +112,46 @@ export function mapFields(segments: ExtractionSegment[], canonical = canonicalEk
         const values: string[] = [];
         while (tokens[i + 1] && !isLabel(tokens[i + 1]!) && !heading(tokens[i + 1]!)) values.push(tokens[++i]!);
         if (values.length) text = token.replace(/:\s*$/, '') + (inlineValue ? ' ' : '\t') + values.join(' ');
-      } else if (!inlineValue && tokens[i + 1] && !isLabel(tokens[i + 1]!)) text = token.replace(/:\s*$/, '') + '\t' + tokens[++i];
+      } else if (!inlineValue && tokens[i + 1] && !isLabel(tokens[i + 1]!) && !heading(tokens[i + 1]!)) text = token.replace(/:\s*$/, '') + '\t' + tokens[++i];
       parts.push({ text, location: segment.location, ...(segment.confidence!==undefined?{confidence:segment.confidence}:{}) });
     }
     return parts.length ? parts : [segment];
   });
   let group: Group = 'student';
   const candidates = new Map<string, { value: string; segment: ExtractionSegment }[]>();
+  const addCandidate = (key: string, value: string, segment: ExtractionSegment) => {
+    const values = candidates.get(key) ?? [];
+    values.push({ value: isEmpty(value) ? '' : value, segment });
+    candidates.set(key, values);
+  };
   for (let i = 0; i < segments.length; i++) {
     const segment = segments[i]!, text = segment.text.trim();
     const section = heading(text); if (section) { group = section; continue; }
     let label = text, value = '';
     const separator = text.search(/[:\t\n]/);
     if (separator >= 0) { label = text.slice(0, separator); value = text.slice(separator + 1).trim(); }
+    if (group === 'student' && labelKey(label) === identityLabel) {
+      const ids = value.match(/(?<!\d)[1-9]\d{10}(?!\d)/g) ?? [];
+      for (const id of ids) addCandidate('identityNumber', id, segment);
+      if (ids.length === 1) {
+        const nation = value.replace(ids[0]!, '').replace(/^[\s/;|,\-]+|[\s/;|,\-]+$/g, '');
+        if (nation && /^[\p{L}\s]+$/u.test(nation)) addCandidate('nationality', nation, segment);
+      }
+      continue;
+    }
+    if (group === 'student' && labelKey(label) === contactLabel) {
+      const emails = value.match(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? [];
+      for (const email of emails) addCandidate('email', email, segment);
+      const rest = emails.reduce((text, email) => text.replace(email, ''), value);
+      for (const phone of rest.match(/(?:\+90|0090|0)\s*\d{3}[\s().-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)/g) ?? []) addCandidate('phone', phone, segment);
+      continue;
+    }
     const field = fieldFor(label, group); if (!field) continue;
     if (!value && segment.location.kind === 'DOCX_CELL') {
       const next = segments[i + 1];
       if (next && next.location.kind === 'DOCX_CELL' && next.location.table === segment.location.table && next.location.row === segment.location.row && next.location.column === segment.location.column! + (segment.location.gridSpan ?? 1) && !fieldFor(next.text, group) && !heading(next.text)) value = next.text;
     }
-    const values = candidates.get(field.key) ?? []; values.push({ value: isEmpty(value) ? '' : value, segment }); candidates.set(field.key, values);
+    addCandidate(field.key, value, segment);
   }
   const fields = definitions.map((definition): ExtractedField => {
     const matches = candidates.get(definition.key) ?? [], filled = matches.filter(match => match.value);
@@ -141,11 +169,12 @@ export function extractionResult(extractorName: string, segments: ExtractionSegm
   if (rawText.length > 500000 || segments.length > 10000 || segments.some(segment => segment.text.length > 10000) || JSON.stringify(segments).length > 2000000) throw new Error('EXTRACTION_LIMIT');
   const canonical = canonicalEk16(segments);
   const extractedFields = mapFields(segments, canonical), populated = extractedFields.filter(field => field.extractionStatus === 'EXTRACTED').length;
+  const reviewable = extractedFields.filter(field => field.extractionStatus === 'LOW_CONFIDENCE').length;
   const hasOcr=segments.some(s=>s.location.kind==='OCR_LINE');
   const manualReviewFields = manualVisualChecks.map(field => ({ ...field, observed: canonical?.visualChecks[field.fieldName] }));
   return { recognitionMethod:method??(hasOcr?(segments.some(s=>s.location.kind!=='OCR_LINE')?'MIXED':'OCR'):'TEXT_LAYER'), manualReviewFields, extractorName, extractorVersion: '1.4.0', templateVersion: canonical ? REAL_TEMPLATE_VERSION : TEMPLATE_VERSION, templateVerified: false,
     status: !rawText.trim() ? 'EXTRACTION_UNAVAILABLE' : populated === extractedFields.length ? 'EXTRACTED' : 'PARTIAL',
-    rawText, extractedFields, fieldSources: segments, extractionErrors: [...errors, canonical ? 'Ek-16 tablo yerleşimi tanındı.' : 'Ek-16 tablo yerleşimi otomatik olarak tanınamadı.', ...(!rawText.trim() ? ['Okunabilir metin bulunamadı; alanlar manuel incelenmelidir.'] : !populated ? ['Metin okundu; güvenilir etiket/değer eşlemesi bulunamadı.'] : [])] };
+    rawText, extractedFields, fieldSources: segments, extractionErrors: [...errors, canonical ? 'Ek-16 tablo yerleşimi tanındı.' : 'Ek-16 tablo yerleşimi otomatik olarak tanınamadı.', ...(!rawText.trim() ? ['Okunabilir metin bulunamadı; alanlar manuel incelenmelidir.'] : !populated && !reviewable ? ['Metin okundu; güvenilir etiket/değer eşlemesi bulunamadı.'] : reviewable ? [`${reviewable} alan okundu ve manuel doğrulama gerekiyor.`] : [])] };
 }
 export function unavailableExtraction(message: string): DocumentExtractionResult {
   const result = extractionResult('UnavailableExtractor', []);

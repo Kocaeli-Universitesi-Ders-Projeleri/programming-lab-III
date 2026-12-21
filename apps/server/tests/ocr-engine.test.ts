@@ -135,6 +135,31 @@ it('uses OCR.space Engine 3 instead of configured Vision and keeps unscored tabl
   }
 });
 
+it('retries an OCR.space header-only scan in overlapping regions and maps the real Ek-16 labels', async () => {
+  const previous = env.OCR_SPACE_API_KEY;
+  env.OCR_SPACE_API_KEY = 'synthetic-space-key';
+  const response = (text: string) => Response.json({ OCRExitCode: 1, IsErroredOnProcessing: false, ParsedResults: [{ FileParseExitCode: 1, ParsedText: text }] });
+  const fetchOcr = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(response('T.C KOCAELİ ÜNİVERSİTESİ\nSTAJ KABUL FORMU EK-16'))
+    .mockResolvedValueOnce(response('| ÖĞRENCİNİN | T.C. KİMLİK NO/ UYRUĞU | 10000000146 / TR | BÖLÜMÜ | Yazılım Mühendisliği |\n| ADI SOYADI | Sentetik Öğrenci |\n| E-POSTA ADRESİ /TELEFON NO | student@example.test +90 555 000 00 01 |'))
+    .mockResolvedValueOnce(response('| STAJ YAPILAN YERİN | Adı | Sentetik İşletme |\n| E-Posta Adresi | company@example.test |\n| İŞVEREN VEYA YETKİLİNİN | Adı Soyadı | Sentetik Yetkili |'));
+  try {
+    const image = await sharp({ create: { width: 1200, height: 1600, channels: 3, background: '#fff' } }).jpeg().toBuffer();
+    const result = await new ImageOcrExtractor().extract(image);
+    expect(fetchOcr).toHaveBeenCalledTimes(3);
+    const dimensions = await Promise.all(fetchOcr.mock.calls.map(async ([, options]) => sharp(Buffer.from(await ((options?.body as FormData).get('file') as File).arrayBuffer())).metadata()));
+    expect(dimensions.map(item => item.height)).toEqual([1600, 960, 880]);
+    for (const [key, value] of Object.entries({ name: 'Sentetik Öğrenci', identityNumber: '10000000146', nationality: 'TR', department: 'Yazılım Mühendisliği', email: 'student@example.test', phone: '+90 555 000 00 01', companyName: 'Sentetik İşletme', companyEmail: 'company@example.test', employerName: 'Sentetik Yetkili' })) {
+      expect(result.extractedFields.find(field => field.fieldName === key), key).toMatchObject({ normalizedValue: value, confidence: null, extractionStatus: 'LOW_CONFIDENCE' });
+    }
+    expect(result.extractionErrors.some(error => error.includes('alan okundu ve manuel doğrulama gerekiyor'))).toBe(true);
+    expect(result.extractionErrors).not.toContain('Metin okundu; güvenilir etiket/değer eşlemesi bulunamadı.');
+  } finally {
+    fetchOcr.mockRestore();
+    env.OCR_SPACE_API_KEY = previous;
+  }
+});
+
 it('authenticates with a service account and reuses its OAuth token across pages', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kou-vision-'));
   const credentialsPath = join(directory, 'service-account.json');
