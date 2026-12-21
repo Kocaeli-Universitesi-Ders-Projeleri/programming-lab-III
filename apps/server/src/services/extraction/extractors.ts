@@ -5,7 +5,7 @@ import { inspectSignatureArea, reportSignatureArea } from './signatureArea.js';
 import yauzl from 'yauzl';
 import { XMLParser } from 'fast-xml-parser';
 import type { DocumentExtractionResult, ExtractionSegment } from '@kou/shared';
-import { extractionResult, unavailableExtraction } from './fieldMapping.js';
+import { extractionResult, mapFields, unavailableExtraction } from './fieldMapping.js';
 
 export abstract class DocumentExtractor {
   abstract supports(mime: string): boolean;
@@ -169,6 +169,7 @@ export class ImageOcrExtractor extends DocumentExtractor {
   supports(mime: string) { return ['image/jpeg', 'image/png'].includes(mime); }
   async extract(bytes: Buffer) {
     const ocr=new LocalOcr(), vision=cloudReader(), errors: string[] = [];
+    let cloudText: ExtractionSegment[] = [];
     const resultFor = async (segments: ExtractionSegment[], handwriting = false) => {
       const result = extractionResult('ImageOcrExtractor', segments, errors, 'OCR');
       if (handwriting) result.handwritingEngine = vision.engine;
@@ -180,19 +181,28 @@ export class ImageOcrExtractor extends DocumentExtractor {
         try {
           const segments = await vision.recognize(bytes, 1);
           if (vision instanceof OcrSpaceOcr) errors.push(...vision.warnings.splice(0));
-          if (segments.length) return await resultFor(segments, true);
+          if (segments.length) {
+            if (!(vision instanceof OcrSpaceOcr) || mapFields(segments).some(field => field.normalizedValue !== null)) return await resultFor(segments, true);
+            cloudText = segments;
+          }
         } catch (error) {
           errors.push(`${vision.failureMessage(error)} Yerel OCR denendi.`);
         }
       }
       errors.push('Yerel OCR ile okunan el yazısını belge üzerinden kontrol edin.');
       try {
-        return await resultFor(await ocr.recognize(bytes));
+        const local = await ocr.recognize(bytes);
+        if (cloudText.length && !mapFields(local).some(field => field.normalizedValue !== null)) {
+          const localLength = local.reduce((sum, segment) => sum + segment.text.length, 0);
+          const cloudLength = cloudText.reduce((sum, segment) => sum + segment.text.length, 0);
+          if (cloudLength >= localLength) return await resultFor(cloudText, true);
+        }
+        return await resultFor(local);
       } catch (error) {
         errors.push(error instanceof Error && error.message === 'OCR_TIMEOUT'
           ? 'Yerel OCR süre sınırını aştı. Manuel inceleme gerekli.'
           : 'Yerel OCR tamamlanamadı. Manuel inceleme gerekli.');
-        return await resultFor([]);
+        return await resultFor(cloudText, cloudText.length > 0);
       }
     }
     finally{await ocr.close();}

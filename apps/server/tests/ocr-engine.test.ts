@@ -139,7 +139,7 @@ it('retries an OCR.space header-only scan in overlapping regions and maps the re
   const previous = env.OCR_SPACE_API_KEY;
   env.OCR_SPACE_API_KEY = 'synthetic-space-key';
   const response = (text: string) => Response.json({ OCRExitCode: 1, IsErroredOnProcessing: false, ParsedResults: [{ FileParseExitCode: 1, ParsedText: text }] });
-  const responses = [response('T.C KOCAELİ ÜNİVERSİTESİ\nSTAJ KABUL FORMU EK-16'), response('| ÖĞRENCİNİN | T.C. KİMLİK NO/ UYRUĞU | 10000000146 / TR | BÖLÜMÜ | Yazılım Mühendisliği |\n| ADI SOYADI | Sentetik Öğrenci |\n| E-POSTA ADRESİ /TELEFON NO | student@example.test +90 555 000 00 01 |'), response('| STAJ YAPILAN YERİN | Adı | Sentetik İşletme |\n| E-Posta Adresi | company@example.test |\n| İŞVEREN VEYA YETKİLİNİN | Adı Soyadı | Sentetik Yetkili |')];
+  const responses = [response('T.C KOCAELİ ÜNİVERSİTESİ\nSTAJ KABUL FORMU EK-16'), response('OGRENCININ | T.C. KİMLİK NO/ UYRUGU | 10000000146 / TR | BOLUMU | Yazılım Mühendisliği\nADI SOYADI | Sentetik Öğrenci\nDOĞUM TARİHİ | 8.10.2003\nE-POSTA ADRESİ /TELEFON NO | student@example.test 555 000 00 01'), response('| STAJ YAPILAN YERİN | Adı | Sentetik İşletme |\n| E-Posta Adresi | company@example.test | Yurtdışı Stajı mı? (E/H) | H |\n| İŞVEREN VEYA YETKİLİNİN | Adı Soyadı | Sentetik Yetkili |')];
   let active = 0, maxActive = 0;
   const fetchOcr = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
     active++; maxActive = Math.max(active, maxActive);
@@ -153,8 +153,9 @@ it('retries an OCR.space header-only scan in overlapping regions and maps the re
     expect(fetchOcr).toHaveBeenCalledTimes(3);
     expect(maxActive).toBe(1);
     const dimensions = await Promise.all(fetchOcr.mock.calls.map(async ([, options]) => sharp(Buffer.from(await ((options?.body as FormData).get('file') as File).arrayBuffer())).metadata()));
-    expect(dimensions.map(item => item.height)).toEqual([1600, 960, 880]);
-    for (const [key, value] of Object.entries({ name: 'Sentetik Öğrenci', identityNumber: '10000000146', nationality: 'TR', department: 'Yazılım Mühendisliği', email: 'student@example.test', phone: '+90 555 000 00 01', companyName: 'Sentetik İşletme', companyEmail: 'company@example.test', employerName: 'Sentetik Yetkili' })) {
+    expect(dimensions.map(item => item.height)).toEqual([1600, 782, 917]);
+    expect(dimensions.slice(1).map(item => item.width)).toEqual([1800, 1800]);
+    for (const [key, value] of Object.entries({ name: 'Sentetik Öğrenci', identityNumber: '10000000146', nationality: 'TR', department: 'Yazılım Mühendisliği', birthDate: '2003-10-08', email: 'student@example.test', phone: '555 000 00 01', companyName: 'Sentetik İşletme', companyEmail: 'company@example.test', abroad: 'false', employerName: 'Sentetik Yetkili' })) {
       expect(result.extractedFields.find(field => field.fieldName === key), key).toMatchObject({ normalizedValue: value, confidence: null, extractionStatus: 'LOW_CONFIDENCE' });
     }
     expect(result.extractionErrors.some(error => error.includes('alan okundu ve manuel doğrulama gerekiyor'))).toBe(true);
@@ -164,6 +165,21 @@ it('retries an OCR.space header-only scan in overlapping regions and maps the re
     expect(partial.handwritingEngine).toBe('OCR_SPACE');
     expect(partial.extractedFields.find(field => field.fieldName === 'name')?.normalizedValue).toBe('Sentetik Öğrenci');
     expect(partial.extractionErrors.some(error => error.includes('HTTP 429') && error.includes('okunabilen bölümleri korundu'))).toBe(true);
+
+    responses.push(response('STAJ KABUL FORMU EK-16'), response('ÖĞRENCİNİN'), response('STAJ YAPILAN YERİN'), response('ADI SOYADI\tSentetik Öğrenci'));
+    const alternate = await new ImageOcrExtractor().extract(image);
+    expect(alternate.extractedFields.find(field => field.fieldName === 'name')?.normalizedValue).toBe('Sentetik Öğrenci');
+    expect((fetchOcr.mock.calls.at(-1)?.[1]?.body as FormData).get('OCREngine')).toBe('2');
+    expect(alternate.extractionErrors).toContain('Okunan alanlar OCR.space Engine 2 sonucundan alındı.');
+
+    responses.push(response('STAJ KABUL FORMU EK-16'), response('ÖĞRENCİNİN'), response('STAJ YAPILAN YERİN'), response('STAJ KABUL FORMU'));
+    const local = vi.spyOn(LocalOcr.prototype, 'recognize').mockResolvedValueOnce([{ text: 'Ad soyad: Sentetik Öğrenci', confidence: 99, location: { kind: 'OCR_LINE', page: 1 } }]);
+    try {
+      const fallback = await new ImageOcrExtractor().extract(image);
+      expect(local).toHaveBeenCalledOnce();
+      expect(fallback.handwritingEngine).toBeUndefined();
+      expect(fallback.extractedFields.find(field => field.fieldName === 'name')?.normalizedValue).toBe('Sentetik Öğrenci');
+    } finally { local.mockRestore(); }
   } finally {
     fetchOcr.mockRestore();
     env.OCR_SPACE_API_KEY = previous;

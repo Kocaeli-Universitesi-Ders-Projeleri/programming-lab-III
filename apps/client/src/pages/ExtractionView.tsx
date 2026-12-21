@@ -11,7 +11,7 @@ const visualLabels: Record<string, string> = {
 export function ExtractionResultView({ result, labels = {} }: { result: DocumentExtractionResponse; labels?: Record<string, string> }) {
   const visualFields = result.manualReviewFields?.filter(field => field.fieldName !== 'employerStamp') ?? [];
   const textSource = ['DocxExtractor', 'DocExtractor'].includes(result.extractorName) ? 'Word belge metni' : 'Metin katmanı';
-  const ocrSource = result.handwritingEngine === 'OCR_SPACE' ? 'OCR.space (Engine 3)' : result.handwritingEngine === 'GOOGLE_CLOUD_VISION' ? 'Google Cloud Vision OCR' : 'Yerel OCR';
+  const ocrSource = result.handwritingEngine === 'OCR_SPACE' ? 'OCR.space' : result.handwritingEngine === 'GOOGLE_CLOUD_VISION' ? 'Google Cloud Vision OCR' : 'Yerel OCR';
   const methods = { TEXT_LAYER: textSource, OCR: ocrSource, MIXED: `${textSource} + ${ocrSource}` };
   const showConfidence = result.recognitionMethod === 'OCR' || result.recognitionMethod === 'MIXED'
     || result.extractedFields.some(field => field.sourceLocation?.kind === 'OCR_LINE' || field.confidence != null);

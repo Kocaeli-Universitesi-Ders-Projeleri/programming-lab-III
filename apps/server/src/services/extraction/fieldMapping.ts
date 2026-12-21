@@ -17,10 +17,10 @@ const definitions: { key: string; group: Group; labels: string[] }[] = [
   { key: 'email', group: 'student', labels: ['E-posta', 'E posta', 'E-mail', 'E-posta adresi'] },
   { key: 'phone', group: 'student', labels: ['Telefon', 'Telefon no'] },
   { key: 'address', group: 'student', labels: ['İkametgâh adresi', 'İkametgah adresi', 'Adres'] },
-  { key: 'healthStatus', group: 'student', labels: ['Sağlık yardımı statüsü', 'Sağlık yardım statüsü'] },
+  { key: 'healthStatus', group: 'student', labels: ['Sağlık yardımı statüsü', 'Sağlık yardım statüsü', 'Sağlık yardım statüsü (*)'] },
   { key: 'companyName', group: 'company', labels: ['İşyeri adı', 'Adı'] },
   { key: 'serviceArea', group: 'company', labels: ['Hizmet alanı'] },
-  { key: 'abroad', group: 'company', labels: ['Yurt dışı stajı', 'Yurtdışı stajı mı?', 'Yurtdışı stajımı? (E/H)'] },
+  { key: 'abroad', group: 'company', labels: ['Yurt dışı stajı', 'Yurtdışı stajı mı?', 'Yurtdışı stajımı? (E/H)', 'Yurtdışı stajı mı? (E/H)'] },
   { key: 'startDate', group: 'company', labels: ['Staj başlangıç tarihi', 'Staj başlama tarihi', 'Başlangıç tarihi'] },
   { key: 'endDate', group: 'company', labels: ['Staj bitiş tarihi', 'Bitiş tarihi'] },
   { key: 'declaredDays', group: 'company', labels: ['Staj gün sayısı'] },
@@ -31,25 +31,25 @@ const definitions: { key: string; group: Group; labels: string[] }[] = [
   { key: 'employeeCount', group: 'company', labels: ['Çalışan sayısı'] },
   { key: 'engineerCount', group: 'company', labels: ['Mühendis sayısı'] },
   { key: 'engineerDepartments', group: 'company', labels: ['Mühendislerin mezun olduğu bölümler'] },
-  { key: 'paid', group: 'company', labels: ['Ücret alma durumu', 'Ücret alıyor mu? (E / H) - (**)'] },
+  { key: 'paid', group: 'company', labels: ['Ücret alma durumu', 'Ücret alıyor mu? (E / H)', 'Ücret alıyor mu? (E / H) - (**)'] },
   { key: 'companyAddress', group: 'company', labels: ['İşyeri adresi', 'Adres bilgisi', 'Adres'] },
   { key: 'employerName', group: 'employer', labels: ['Yetkili ad soyad', 'İşveren ad soyad', 'Ad soyad', 'Adı soyadı'] },
   { key: 'employerTitle', group: 'employer', labels: ['Görev/unvan', 'Görev / unvan', 'Görev', 'Unvan', 'Görev / Unvanı'] },
   { key: 'employerPhone', group: 'employer', labels: ['Yetkili telefonu', 'Telefon', 'Telefon no'] },
   { key: 'employerEmail', group: 'employer', labels: ['Yetkili e-postası', 'E-posta', 'E posta', 'E-mail', 'E-posta adresi'] },
 ];
-const labelKey = (text: string) => text.normalize('NFKC').toLocaleLowerCase('tr-TR').replace(/[.:*]/g, '').replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ').trim();
+const labelKey = (text: string) => text.normalize('NFKC').toLocaleLowerCase('tr-TR').normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/^\s*#{1,6}\s+/, '').replace(/[.:*]/g, '').replace(/\s*\/\s*/g, '/').replace(/\s+/g, ' ').trim();
 const identityLabel = labelKey('T.C. KİMLİK NO/ UYRUĞU');
 const contactLabel = labelKey('E-POSTA ADRESİ /TELEFON NO');
 const isEmpty = (value: string) => !value.trim() || /^[\s._…\-–—]+$/.test(value);
 function heading(text: string): Group | undefined {
   const key = labelKey(text);
-  if (/^(işveren|yetkili|işveren\/yetkili) bilgileri$/.test(key) || key === 'işveren veya yetkilinin') return 'employer';
-  if (key === 'işyeri bilgileri' || key === 'staj yapılan yerin') return 'company';
-  if (key === 'öğrenci bilgileri' || key === 'öğrencinin') return 'student';
+  if (/^(isveren|yetkili|isveren\/yetkili) bilgileri$/.test(key) || key === 'isveren veya yetkilinin') return 'employer';
+  if (key === 'isyeri bilgileri' || key === 'staj yapilan yerin') return 'company';
+  if (key === 'ogrenci bilgileri' || key === 'ogrencinin') return 'student';
 }
 function fieldFor(label: string, group: Group) {
-  if (labelKey(label) === 'adı' && group !== 'company') return undefined;
+  if (labelKey(label) === 'adi' && group !== 'company') return undefined;
   const matches = definitions.filter(field => field.labels.some(alias => labelKey(alias) === labelKey(label)));
   return matches.find(field => field.group === group) ?? (matches.length === 1 ? matches[0] : undefined);
 }
@@ -60,8 +60,8 @@ function normalizedValue(key: string, raw: string): string | null {
   if (/email$/i.test(key)) return z.string().email().safeParse(value).success?value.toLowerCase():null;
   if (/phone$/i.test(key)||key==='fax') return /^\+?[\d ()/.-]{7,30}$/.test(value)&&value.replace(/\D/g,'').length>=7?value:null;
   if (['birthDate', 'startDate', 'endDate'].includes(key)) {
-    const match = /^(\d{2})[./](\d{2})[./](\d{4})$/.exec(value);
-    const iso = match ? `${match[3]}-${match[2]}-${match[1]}` : value;
+    const match = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(value);
+    const iso = match ? `${match[3]}-${match[2]!.padStart(2, '0')}-${match[1]!.padStart(2, '0')}` : value;
     const date = new Date(iso + 'T00:00:00Z');
     return /^\d{4}-\d{2}-\d{2}$/.test(iso) && Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso ? iso : null;
   }
@@ -71,7 +71,7 @@ function normalizedValue(key: string, raw: string): string | null {
     if(!Number.isFinite(n)||key!=='declaredDays'&&!Number.isInteger(n)||key==='healthStatus'&&(n<1||n>6)||key==='employeeCount'&&n<1||key==='declaredDays'&&(n<=0||n>367||n*2%1!==0))return null;
     return String(n);
   }
-  if (['abroad', 'paid'].includes(key)) return ['evet','e'].includes(labelKey(value)) ? 'true' : ['hayır','h'].includes(labelKey(value)) ? 'false' : null;
+  if (['abroad', 'paid'].includes(key)) return ['evet','e'].includes(labelKey(value)) ? 'true' : ['hayir','h'].includes(labelKey(value)) ? 'false' : null;
   return value;
 }
 
@@ -143,7 +143,7 @@ export function mapFields(segments: ExtractionSegment[], canonical = canonicalEk
       const emails = value.match(/[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) ?? [];
       for (const email of emails) addCandidate('email', email, segment);
       const rest = emails.reduce((text, email) => text.replace(email, ''), value);
-      for (const phone of rest.match(/(?:\+90|0090|0)\s*\d{3}[\s().-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)/g) ?? []) addCandidate('phone', phone, segment);
+      for (const phone of rest.match(/(?<!\d)(?:(?:\+90|0090|0)\s*\d{3}|5\d{2})[\s().-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)/g) ?? []) addCandidate('phone', phone, segment);
       continue;
     }
     const field = fieldFor(label, group); if (!field) continue;
