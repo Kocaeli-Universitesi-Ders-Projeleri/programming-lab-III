@@ -58,6 +58,8 @@ async function visionRequestError(response: Response): Promise<VisionOcrError> {
 }
 
 export class CloudVisionOcr {
+  readonly engine = 'GOOGLE_CLOUD_VISION' as const;
+  readonly failureMessage = visionFailureMessage;
   private accessToken?: { value: string; expiresAt: number };
   private readonly deadline = Date.now() + 45000;
 

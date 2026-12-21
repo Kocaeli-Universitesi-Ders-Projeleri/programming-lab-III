@@ -98,6 +98,43 @@ it('reports an invalid Vision API key and falls back to local OCR', async () => 
   }
 }, 60000);
 
+it('uses OCR.space Engine 3 instead of configured Vision and keeps unscored table fields for review', async () => {
+  const previousSpace = env.OCR_SPACE_API_KEY;
+  const previousGoogle = env.GOOGLE_VISION_OCR_API_KEY;
+  env.OCR_SPACE_API_KEY = 'synthetic-space-key';
+  env.GOOGLE_VISION_OCR_API_KEY = 'synthetic-google-key';
+  const fetchOcr = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    OCRExitCode: '1', IsErroredOnProcessing: false,
+    ParsedResults: [{ FileParseExitCode: '1', ParsedText: '| Ad soyad | Sentetik Öğrenci |\n| --- | --- |\n| Telefon | +905550000001 |' }],
+  }));
+  try {
+    const report = await new ImageOcrExtractor().extract(await sharp(await printed()).jpeg().toBuffer());
+    expect(fetchOcr).toHaveBeenCalledTimes(1);
+    expect(fetchOcr.mock.calls[0]?.[0]).toBe('https://api.ocr.space/parse/image');
+    const options = fetchOcr.mock.calls[0]?.[1];
+    expect(new Headers(options?.headers).get('apikey')).toBe('synthetic-space-key');
+    const body = options?.body as FormData;
+    expect(body.get('OCREngine')).toBe('3');
+    expect((body.get('file') as File).size).toBeLessThan(1000000);
+    expect(report.handwritingEngine).toBe('OCR_SPACE');
+    expect(report.extractedFields.find(field => field.fieldName === 'name')).toMatchObject({ normalizedValue: 'Sentetik Öğrenci', extractionStatus: 'LOW_CONFIDENCE', confidence: null, reviewRequired: true });
+    expect(report.extractedFields.find(field => field.fieldName === 'phone')?.normalizedValue).toBe('+905550000001');
+
+    fetchOcr.mockResolvedValueOnce(new Response(null, { status: 429 }));
+    const local = vi.spyOn(LocalOcr.prototype, 'recognize').mockResolvedValueOnce([]);
+    try {
+      const fallback = await new ImageOcrExtractor().extract(await printed());
+      expect(fallback.handwritingEngine).toBeUndefined();
+      expect(fallback.extractionErrors).toContain('OCR.space ücretsiz istek kotası aşıldı. Yerel OCR denendi.');
+      expect(fetchOcr).toHaveBeenCalledTimes(2);
+    } finally { local.mockRestore(); }
+  } finally {
+    fetchOcr.mockRestore();
+    env.OCR_SPACE_API_KEY = previousSpace;
+    env.GOOGLE_VISION_OCR_API_KEY = previousGoogle;
+  }
+});
+
 it('authenticates with a service account and reuses its OAuth token across pages', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kou-vision-'));
   const credentialsPath = join(directory, 'service-account.json');

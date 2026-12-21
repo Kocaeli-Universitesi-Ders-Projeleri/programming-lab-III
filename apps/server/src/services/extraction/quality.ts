@@ -7,9 +7,9 @@ export const manualVisualChecks:NonNullable<DocumentExtractionResult['manualRevi
  {fieldName:'advisorApprovalEmpty',status:'MANUAL_REVIEW_REQUIRED',reason:'Danışman onay alanının boşluğu görsel olarak incelenmelidir.'}
 ];
 export const confidenceThreshold=extractionConfidenceThreshold;
-export function applyConfidence(field:ExtractedField,scores:number[],isOcr:boolean):ExtractedField{
+export function applyConfidence(field:ExtractedField,scores:(number|undefined)[],isOcr:boolean):ExtractedField{
  if(!isOcr)return {...field,confidence:null,reviewRequired:field.extractionStatus!=='EXTRACTED'};
- const confidence=scores.length&&scores.every(v=>Number.isFinite(v)&&v>=0&&v<=100)?Math.min(...scores):0;
- const low=confidence<confidenceThreshold(field.fieldName);
+ const confidence=scores.length&&scores.every((v):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=100)?Math.min(...scores):null;
+ const low=confidence===null||confidence<confidenceThreshold(field.fieldName);
  return {...field,confidence,extractionStatus:field.extractionStatus==='EXTRACTED'&&low?'LOW_CONFIDENCE':field.extractionStatus,reviewRequired:low||field.extractionStatus!=='EXTRACTED'};
 }

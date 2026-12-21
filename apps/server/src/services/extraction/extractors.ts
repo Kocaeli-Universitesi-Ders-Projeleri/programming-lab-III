@@ -1,5 +1,6 @@
 import {LocalOcr,OCR_MAX_PAGES} from './localOcr.js';
-import { CloudVisionOcr, visionFailureMessage } from './cloudVisionOcr.js';
+import { CloudVisionOcr } from './cloudVisionOcr.js';
+import { OcrSpaceOcr } from './ocrSpace.js';
 import { inspectSignatureArea, reportSignatureArea } from './signatureArea.js';
 import yauzl from 'yauzl';
 import { XMLParser } from 'fast-xml-parser';
@@ -9,6 +10,10 @@ import { extractionResult, unavailableExtraction } from './fieldMapping.js';
 export abstract class DocumentExtractor {
   abstract supports(mime: string): boolean;
   abstract extract(bytes: Buffer): Promise<DocumentExtractionResult>;
+}
+function cloudReader() {
+  const space = new OcrSpaceOcr();
+  return space.configured ? space : new CloudVisionOcr();
 }
 type Node = Record<string, unknown>;
 const children = (value: unknown): Node[] => Array.isArray(value) ? value as Node[] : [];
@@ -82,7 +87,7 @@ export class PdfExtractor extends DocumentExtractor {
     const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
     const task = getDocument({ data: Uint8Array.from(bytes), disableFontFace: true, useSystemFonts: false, useWorkerFetch: false, useWasm: false, stopAtErrors: true, verbosity: 0, maxImageSize: 16000000 });
     const segments: ExtractionSegment[] = [], errors:string[]=[];
-    const ocr=new LocalOcr(), vision=new CloudVisionOcr();
+    const ocr=new LocalOcr(), vision=cloudReader();
     let ocrPages=0, visionPages=0, usedVision=false;
     const signatureAreas: ('EMPTY' | 'CONTENT_PRESENT')[] = [];
     const addRasterPage = async (image: Buffer, recognized: ExtractionSegment[]) => {
@@ -120,7 +125,7 @@ export class PdfExtractor extends DocumentExtractor {
               continue;
             }
           } catch (error) {
-            errors.push(`Sayfa ${pageNo}: ${visionFailureMessage(error)} Yerleşik okuyucu kullanıldı.`);
+            errors.push(`Sayfa ${pageNo}: ${vision.failureMessage(error)} Yerleşik okuyucu kullanıldı.`);
           }
         }
         if(!items.length){
@@ -141,7 +146,7 @@ export class PdfExtractor extends DocumentExtractor {
       }
       const result=extractionResult('PdfExtractor', segments,errors,ocrPages||usedVision?(segments.some(s=>s.location.kind==='PDF_LINE')?'MIXED':'OCR'):'TEXT_LAYER');
       if (signatureAreas.length === 1) reportSignatureArea(result, signatureAreas[0]);
-      if(usedVision)result.handwritingEngine='GOOGLE_CLOUD_VISION';
+      if(usedVision)result.handwritingEngine=vision.engine;
       if(ocrPages)result.extractionErrors.push('Yerel OCR kullanılan sayfalarda el yazısını belge üzerinden kontrol edin.');
       if(vision.configured&&visionPages<pdf.numPages)result.extractionErrors.push('El yazısı analizi ilk üç sayfayla sınırlıdır.');
       if(errors.length&&result.status==='EXTRACTED')result.status='PARTIAL';
@@ -162,10 +167,10 @@ export class DocExtractor extends DocumentExtractor {
 export class ImageOcrExtractor extends DocumentExtractor {
   supports(mime: string) { return ['image/jpeg', 'image/png'].includes(mime); }
   async extract(bytes: Buffer) {
-    const ocr=new LocalOcr(), vision=new CloudVisionOcr(), errors: string[] = [];
+    const ocr=new LocalOcr(), vision=cloudReader(), errors: string[] = [];
     const resultFor = async (segments: ExtractionSegment[], handwriting = false) => {
       const result = extractionResult('ImageOcrExtractor', segments, errors, 'OCR');
-      if (handwriting) result.handwritingEngine = 'GOOGLE_CLOUD_VISION';
+      if (handwriting) result.handwritingEngine = vision.engine;
       reportSignatureArea(result, await inspectSignatureArea(bytes, segments).catch(() => undefined));
       return result;
     };
@@ -175,7 +180,7 @@ export class ImageOcrExtractor extends DocumentExtractor {
           const segments = await vision.recognize(bytes, 1);
           if (segments.length) return await resultFor(segments, true);
         } catch (error) {
-          errors.push(`${visionFailureMessage(error)} Yerel OCR denendi.`);
+          errors.push(`${vision.failureMessage(error)} Yerel OCR denendi.`);
         }
       }
       errors.push('Yerel OCR ile okunan el yazısını belge üzerinden kontrol edin.');

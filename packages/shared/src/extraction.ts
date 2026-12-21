@@ -15,7 +15,7 @@ export interface ExtractedField {
 }
 export interface DocumentExtractionResult {
   recognitionMethod?: 'TEXT_LAYER' | 'OCR' | 'MIXED';
-  handwritingEngine?: 'GOOGLE_CLOUD_VISION';
+  handwritingEngine?: 'GOOGLE_CLOUD_VISION' | 'OCR_SPACE';
   manualReviewFields?: {fieldName:string;status:'MANUAL_REVIEW_REQUIRED';reason:string;observed?:'EMPTY'|'CONTENT_PRESENT'}[];
   extractorName: string; extractorVersion: string; templateVersion: string;
   templateVerified: boolean; status: ExtractionStatus; rawText: string;

@@ -132,7 +132,7 @@ export function mapFields(segments: ExtractionSegment[], canonical = canonicalEk
     const candidate = filled[0];
     if (!candidate) return { fieldName: definition.key, rawValue: '', normalizedValue: null, sourceLocation: matches[0]?.segment.location ?? null, extractionStatus: 'MISSING' };
     const normalized = normalizedValue(definition.key, candidate.value);
-    return applyConfidence({ fieldName: definition.key, rawValue: candidate.value, normalizedValue: normalized, sourceLocation: candidate.segment.location, extractionStatus: normalized === null ? 'INVALID' : 'EXTRACTED' },filled.map(m=>m.segment.confidence??0),filled.some(m=>m.segment.location.kind==='OCR_LINE'));
+    return applyConfidence({ fieldName: definition.key, rawValue: candidate.value, normalizedValue: normalized, sourceLocation: candidate.segment.location, extractionStatus: normalized === null ? 'INVALID' : 'EXTRACTED' },filled.map(m=>m.segment.confidence),filled.some(m=>m.segment.location.kind==='OCR_LINE'));
   });
   return fields.flatMap(field => ['address', 'companyAddress'].includes(field.fieldName) ? [field, ...addressFields(field)] : [field]);
 }

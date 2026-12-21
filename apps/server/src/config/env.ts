@@ -38,6 +38,7 @@ const schema = z.object({
   GOOGLE_APPLICATION_CREDENTIALS: z.string().trim().default(''),
   GOOGLE_VISION_CREDENTIALS_JSON: z.string().trim().default(''),
   GOOGLE_VISION_OCR_API_KEY: z.string().trim().default(''),
+  OCR_SPACE_API_KEY: z.string().trim().default(''),
   ALLOW_TEST_APPROVALS: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
   MONGODB_URI: z.string().default(''),
 }).superRefine((values, ctx) => {
