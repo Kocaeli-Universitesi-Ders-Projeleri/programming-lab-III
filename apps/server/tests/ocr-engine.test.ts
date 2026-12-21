@@ -73,6 +73,23 @@ it('handwriting-enabled OCR maps a Vision response through the same report pipel
  }
 });
 
+it('reports an invalid Vision API key and falls back to local OCR', async () => {
+  const previous = env.GOOGLE_VISION_OCR_API_KEY;
+  env.GOOGLE_VISION_OCR_API_KEY = 'synthetic-key';
+  const fetchVision = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({
+    error: { message: 'Synthetic private error details', details: [{ reason: 'API_KEY_INVALID' }] },
+  }, { status: 400 }));
+  try {
+    const report = await new ImageOcrExtractor().extract(await printed());
+    expect(report.extractionErrors).toContain('Google Cloud Vision API anahtarı geçersiz. Yerel OCR kullanıldı.');
+    expect(report.extractionErrors.join(' ')).not.toContain('Synthetic private error details');
+    expect(report.handwritingEngine).toBeUndefined();
+  } finally {
+    fetchVision.mockRestore();
+    env.GOOGLE_VISION_OCR_API_KEY = previous;
+  }
+}, 60000);
+
 it('authenticates with a service account and reuses its OAuth token across pages', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'kou-vision-'));
   const credentialsPath = join(directory, 'service-account.json');

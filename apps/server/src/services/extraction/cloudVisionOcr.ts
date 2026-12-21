@@ -37,6 +37,26 @@ const responseSchema = z.object({
 type WordBox = { text: string; x: number; y: number; width: number; height: number; confidence: number };
 const midY = (word: WordBox) => word.y + word.height / 2;
 
+class VisionOcrError extends Error {}
+
+export function visionFailureMessage(error: unknown): string {
+  if (error instanceof VisionOcrError) return error.message;
+  if (error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)) return 'Google Cloud Vision bağlantısı zaman aşımına uğradı.';
+  return 'Google Cloud Vision bağlantısı veya belge analizi başarısız oldu.';
+}
+
+async function visionRequestError(response: Response): Promise<VisionOcrError> {
+  const payload = await response.json().catch(() => null);
+  const reasons = z.object({ error: z.object({ details: z.array(z.object({ reason: z.string().optional() })).optional() }) }).safeParse(payload);
+  const codes = reasons.success ? reasons.data.error.details?.map(detail => detail.reason) ?? [] : [];
+  if (codes.includes('API_KEY_INVALID')) return new VisionOcrError('Google Cloud Vision API anahtarı geçersiz.');
+  if (codes.includes('SERVICE_DISABLED')) return new VisionOcrError('Google Cloud Vision API etkin değil.');
+  if (codes.includes('BILLING_DISABLED')) return new VisionOcrError('Google Cloud projesinde faturalandırma etkin değil.');
+  if (response.status === 401 || response.status === 403) return new VisionOcrError(`Google Cloud Vision erişimi reddedildi (HTTP ${response.status}).`);
+  if (response.status === 429) return new VisionOcrError('Google Cloud Vision istek kotası aşıldı (HTTP 429).');
+  return new VisionOcrError(`Google Cloud Vision isteği başarısız oldu (HTTP ${response.status}).`);
+}
+
 export class CloudVisionOcr {
   private accessToken?: { value: string; expiresAt: number };
 
@@ -51,24 +71,29 @@ export class CloudVisionOcr {
         credentialsJson = await readFile(env.GOOGLE_APPLICATION_CREDENTIALS, { encoding: 'utf8', signal });
       } catch (error) {
         if (env.GOOGLE_VISION_OCR_API_KEY && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-        throw error;
+        throw new VisionOcrError('Google Cloud Vision servis hesabı dosyası okunamadı.');
       }
     }
-    const credentials = serviceAccountSchema.parse(JSON.parse(credentialsJson));
-    const assertion = jwt.sign({ scope: visionScope }, credentials.private_key, {
-      algorithm: 'RS256',
-      issuer: credentials.client_email,
-      audience: tokenUrl,
-      expiresIn: '1h',
-      ...(credentials.private_key_id ? { keyid: credentials.private_key_id } : {}),
-    });
+    let assertion: string;
+    try {
+      const credentials = serviceAccountSchema.parse(JSON.parse(credentialsJson));
+      assertion = jwt.sign({ scope: visionScope }, credentials.private_key, {
+        algorithm: 'RS256',
+        issuer: credentials.client_email,
+        audience: tokenUrl,
+        expiresIn: '1h',
+        ...(credentials.private_key_id ? { keyid: credentials.private_key_id } : {}),
+      });
+    } catch {
+      throw new VisionOcrError('Google Cloud Vision servis hesabı JSON bilgileri geçersiz.');
+    }
     const response = await fetch(tokenUrl, {
       method: 'POST',
       body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }),
       redirect: 'error',
       signal,
     });
-    if (!response.ok) throw new Error('VISION_AUTH_FAILED');
+    if (!response.ok) throw new VisionOcrError(`Google servis hesabı kimlik doğrulaması başarısız oldu (HTTP ${response.status}).`);
     const token = tokenSchema.parse(await response.json());
     this.accessToken = { value: token.access_token, expiresAt: Date.now() + token.expires_in * 1000 };
     return this.accessToken.value;
@@ -94,7 +119,7 @@ export class CloudVisionOcr {
       redirect: 'error',
       signal,
     });
-    if (!response.ok) throw new Error('VISION_REQUEST_FAILED');
+    if (!response.ok) throw await visionRequestError(response);
     const payload = await response.text();
     if (payload.length > 4000000) throw new Error('VISION_RESPONSE_LIMIT');
     const { responses: [annotation] } = responseSchema.parse(JSON.parse(payload));

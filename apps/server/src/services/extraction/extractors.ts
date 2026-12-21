@@ -1,5 +1,5 @@
 import {LocalOcr,OCR_MAX_PAGES} from './localOcr.js';
-import { CloudVisionOcr } from './cloudVisionOcr.js';
+import { CloudVisionOcr, visionFailureMessage } from './cloudVisionOcr.js';
 import { inspectSignatureArea, reportSignatureArea } from './signatureArea.js';
 import yauzl from 'yauzl';
 import { XMLParser } from 'fast-xml-parser';
@@ -119,8 +119,8 @@ export class PdfExtractor extends DocumentExtractor {
               page.cleanup();
               continue;
             }
-          } catch {
-            errors.push('Sayfa '+pageNo+': El yazısı servisi yanıt vermedi; yerleşik okuyucu kullanıldı.');
+          } catch (error) {
+            errors.push(`Sayfa ${pageNo}: ${visionFailureMessage(error)} Yerleşik okuyucu kullanıldı.`);
           }
         }
         if(!items.length){
@@ -174,8 +174,8 @@ export class ImageOcrExtractor extends DocumentExtractor {
         try {
           const segments = await vision.recognize(bytes, 1);
           if (segments.length) return await resultFor(segments, true);
-        } catch {
-          errors.push('El yazısı servisi yanıt vermedi; yerel OCR kullanıldı.');
+        } catch (error) {
+          errors.push(`${visionFailureMessage(error)} Yerel OCR kullanıldı.`);
         }
       }
       errors.push('Yerel OCR ile okunan el yazısını belge üzerinden kontrol edin.');
