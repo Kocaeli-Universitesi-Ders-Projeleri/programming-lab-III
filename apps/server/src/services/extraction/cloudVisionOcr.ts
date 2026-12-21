@@ -40,12 +40,21 @@ const midY = (word: WordBox) => word.y + word.height / 2;
 export class CloudVisionOcr {
   private accessToken?: { value: string; expiresAt: number };
 
-  get configured() { return Boolean(env.GOOGLE_APPLICATION_CREDENTIALS || env.GOOGLE_VISION_OCR_API_KEY); }
+  get configured() { return Boolean(env.GOOGLE_VISION_CREDENTIALS_JSON || env.GOOGLE_APPLICATION_CREDENTIALS || env.GOOGLE_VISION_OCR_API_KEY); }
 
-  private async getAccessToken(credentialsPath: string, signal: AbortSignal): Promise<string> {
+  private async getAccessToken(signal: AbortSignal): Promise<string | undefined> {
     if (this.accessToken && this.accessToken.expiresAt > Date.now() + 60000) return this.accessToken.value;
 
-    const credentials = serviceAccountSchema.parse(JSON.parse(await readFile(credentialsPath, { encoding: 'utf8', signal })));
+    let credentialsJson = env.GOOGLE_VISION_CREDENTIALS_JSON;
+    if (!credentialsJson) {
+      try {
+        credentialsJson = await readFile(env.GOOGLE_APPLICATION_CREDENTIALS, { encoding: 'utf8', signal });
+      } catch (error) {
+        if (env.GOOGLE_VISION_OCR_API_KEY && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+        throw error;
+      }
+    }
+    const credentials = serviceAccountSchema.parse(JSON.parse(credentialsJson));
     const assertion = jwt.sign({ scope: visionScope }, credentials.private_key, {
       algorithm: 'RS256',
       issuer: credentials.client_email,
@@ -71,8 +80,10 @@ export class CloudVisionOcr {
       .jpeg({ quality: 88 }).toBuffer();
     const signal = AbortSignal.timeout(10000);
     const headers = new Headers({ 'Content-Type': 'application/json' });
-    if (env.GOOGLE_APPLICATION_CREDENTIALS) {
-      headers.set('Authorization', `Bearer ${await this.getAccessToken(env.GOOGLE_APPLICATION_CREDENTIALS, signal)}`);
+    const token = env.GOOGLE_VISION_CREDENTIALS_JSON || env.GOOGLE_APPLICATION_CREDENTIALS
+      ? await this.getAccessToken(signal) : undefined;
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
     } else {
       headers.set('x-goog-api-key', env.GOOGLE_VISION_OCR_API_KEY);
     }

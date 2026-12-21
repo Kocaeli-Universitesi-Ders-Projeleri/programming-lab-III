@@ -96,9 +96,19 @@ const ocrResponse=()=>({status:'PARTIAL',recognitionMethod:'OCR',extractorName:'
 ]});
 it('OCR düşük güvenli adı onayla bile aktarmaz; güvenli alan açık onayla aktarılır',async()=>{
  const cache=setupOcrForm();await screen.findByLabelText('Ad soyad');const user=userEvent.setup();
- vi.mocked(api.post).mockResolvedValue({data:ocrResponse()});vi.mocked(confirmAction).mockResolvedValue(true);
+ let finishReading!: () => void;
+ vi.mocked(api.post).mockImplementation(async () => {
+  await new Promise<void>(resolve => { finishReading = resolve; });
+  return {data:ocrResponse()};
+ });
+ vi.mocked(confirmAction).mockResolvedValue(true);
  await user.upload(screen.getByLabelText('Ek-16 belgesi'),new File(['synthetic'],'first.png',{type:'image/png'}));
- await user.click(screen.getByRole('button',{name:'Belgeden alanları oku'}));await screen.findByText('Düşük Güvenli Ad');
+ await user.click(screen.getByRole('button',{name:'Belgeden alanları oku'}));
+ expect(screen.getByRole('progressbar',{name:'Belge okuma ilerlemesi'})).toBeDefined();
+ expect((screen.getByRole('button',{name:'Belge okunuyor…'}) as HTMLButtonElement).disabled).toBe(true);
+ await act(async () => finishReading());
+ await screen.findByText('Düşük Güvenli Ad');
+ expect(screen.queryByRole('progressbar',{name:'Belge okuma ilerlemesi'})).toBeNull();
  await user.click(screen.getByRole('button',{name:'Okunan değerleri forma aktar'}));
  await vi.waitFor(()=>expect((screen.getByLabelText('Telefon (+90)') as HTMLInputElement).value).toBe('+905550000001'));
  expect((screen.getByLabelText('Ad soyad') as HTMLInputElement).value).toBe('Manuel Ad');cache.clear();

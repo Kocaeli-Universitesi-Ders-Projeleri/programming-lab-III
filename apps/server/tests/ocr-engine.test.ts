@@ -80,6 +80,7 @@ it('authenticates with a service account and reuses its OAuth token across pages
   const email = 'ocr@example.iam.gserviceaccount.com';
   const tokenUrl = 'https://oauth2.googleapis.com/token';
   const previousCredentials = env.GOOGLE_APPLICATION_CREDENTIALS;
+  const previousJson = env.GOOGLE_VISION_CREDENTIALS_JSON;
   const previousApiKey = env.GOOGLE_VISION_OCR_API_KEY;
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
     if (url === tokenUrl) {
@@ -100,11 +101,12 @@ it('authenticates with a service account and reuses its OAuth token across pages
   });
 
   try {
-    await writeFile(credentialsPath, JSON.stringify({
+    const credentialsJson = JSON.stringify({
       type: 'service_account',
       client_email: email,
       private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
-    }));
+    });
+    await writeFile(credentialsPath, credentialsJson);
     env.GOOGLE_APPLICATION_CREDENTIALS = credentialsPath;
     env.GOOGLE_VISION_OCR_API_KEY = 'synthetic-key';
     const vision = new CloudVisionOcr();
@@ -114,9 +116,22 @@ it('authenticates with a service account and reuses its OAuth token across pages
     await expect(vision.recognize(image, 2)).resolves.toEqual([]);
     expect(fetchMock.mock.calls.filter(([url]) => url === tokenUrl)).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    env.GOOGLE_APPLICATION_CREDENTIALS = join(directory, 'missing.json');
+    env.GOOGLE_VISION_CREDENTIALS_JSON = credentialsJson;
+    await expect(new CloudVisionOcr().recognize(image, 1)).resolves.toEqual([]);
+    expect(fetchMock.mock.calls.filter(([url]) => url === tokenUrl)).toHaveLength(2);
+
+    env.GOOGLE_VISION_CREDENTIALS_JSON = '';
+    fetchMock.mockResolvedValueOnce(Response.json({ responses: [{}] }));
+    await expect(new CloudVisionOcr().recognize(image, 1)).resolves.toEqual([]);
+    const fallbackHeaders = new Headers(fetchMock.mock.calls.at(-1)?.[1]?.headers);
+    expect(fallbackHeaders.get('x-goog-api-key')).toBe('synthetic-key');
+    expect(fallbackHeaders.has('Authorization')).toBe(false);
   } finally {
     fetchMock.mockRestore();
     env.GOOGLE_APPLICATION_CREDENTIALS = previousCredentials;
+    env.GOOGLE_VISION_CREDENTIALS_JSON = previousJson;
     env.GOOGLE_VISION_OCR_API_KEY = previousApiKey;
     await unlink(credentialsPath);
     await rmdir(directory);
