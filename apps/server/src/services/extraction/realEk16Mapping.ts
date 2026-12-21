@@ -7,10 +7,76 @@ const cell = (cells: Cell[], row: number, column: number) => cells.find(c=>c.loc
 const student: Rule[] = [[1,3,'BÖLÜMÜ','Bölüm'],[2,1,'ADI SOYADI','Ad soyad'],[2,3,'DAHA ÖNCE YAPTIĞI STAJ GÜN SAYISI','Önceki staj günü'],[3,1,'DOĞUM TARİHİ','Doğum tarihi'],[3,3,'ÖĞRETİM YILI','Öğretim yılı'],[4,1,'ÖĞRENCİ NUMARASI','Öğrenci no'],[5,1,'İKAMETGÂH ADRESİ','İkametgâh adresi']];
 const company: Rule[] = [[1,1,'Adı','İşyeri adı'],[2,1,'Hizmet Alanı','Hizmet alanı'],[2,3,'Staj Başlama Tarihi','Staj başlangıç tarihi'],[3,1,'Telefon No','İşyeri telefonu'],[3,3,'Staj Bitiş Tarihi','Staj bitiş tarihi'],[4,1,'Faks No','Faks'],[4,3,'Staj Gün Sayısı','Staj gün sayısı'],[5,1,'E-Posta Adresi','İşyeri e-postası'],[6,1,'Web Adresi','Web adresi'],[6,3,'Çalışan Sayısı','Çalışan sayısı'],[7,1,'Mühendis Sayısı','Mühendis sayısı'],[8,1,'Adres Bilgisi','İşyeri adresi']];
 const employer: Rule[] = [[1,1,'Adı Soyadı','Yetkili ad soyad'],[2,1,'Görev / Unvanı','Görev / unvan'],[3,1,'E-Posta adresi','Yetkili e-postası'],[4,1,'Telefon No','Yetkili telefonu']];
+
+type PdfPiece = NonNullable<ExtractionSegment['location']['pieces']>[number];
+const pdfText = (text: string) => text.replace(/Ġ/g, 'İ').replace(/[Ģġ]/g, (character, index: number) =>
+  /\p{Ll}/u.test(text[index - 1] ?? '') || /\p{Ll}/u.test(text[index + 1] ?? '') ? 'ş' : 'Ş');
+
+/** Recognize the printed form by its section headings and complete label layout. */
+function pdfTables(segments: ExtractionSegment[]): Cell[][] {
+  const pdf = segments.filter(segment => segment.location.kind === 'PDF_LINE');
+  if (!pdf.length || new Set(pdf.map(segment => segment.location.page)).size !== 1) return [];
+  const pieces: PdfPiece[] = pdf.flatMap(segment => segment.location.pieces ?? []).map(piece => ({ ...piece, text: pdfText(piece.text) }));
+  const section = (label: string) => pieces.filter(piece => key(piece.text) === key(label));
+  const headings = [section('ÖĞRENCİNİN'), section('STAJ YAPILAN YERİN'), section('İŞVEREN VEYA YETKİLİNİN'), section('ÖĞRENCİNİN ONAYI')];
+  if (headings.some(matches => matches.length !== 1)) return [];
+  const [s, c, e, approval] = headings.map(matches => matches[0]!);
+  if (!(s!.y > c!.y && c!.y > e!.y && e!.y > approval!.y)) return [];
+
+  const build = (top: PdfPiece, bottom: PdfPiece, rules: Rule[], table: number, rightEdge?: string): Cell[] => {
+    const region = pieces.filter(piece => piece.y < top.y && piece.y > bottom.y);
+    const anchors = rules.map(([row, column, label]) => {
+      const candidates = region.filter(piece => key(piece.text) === key(label) || key(label).startsWith(key(piece.text)) && key(piece.text).length >= 8);
+      const anchor = candidates.find(piece => {
+        const rowPieces = region.filter(p => Math.abs(p.y - piece.y) <= 2 && p.x >= piece.x).sort((a,b) => a.x - b.x);
+        let combined = '';
+        for (const part of rowPieces) {
+          combined += part.text;
+          if (key(combined) === key(label) || key(combined).startsWith(key(label))) return true;
+          if (!key(label).startsWith(key(combined))) return false;
+        }
+        return false;
+      });
+      return { row, column, label, anchor };
+    });
+    if (anchors.some(item => !item.anchor)) return [];
+    const columns = [1, 3].filter(column => anchors.some(item => item.column === column));
+    const columnStarts = columns.map(column => Math.min(...anchors.filter(item => item.column === column).map(item => item.anchor!.x)));
+    const extraRight = rightEdge ? region.find(piece => key(piece.text) === key(rightEdge))?.x : undefined;
+    const rows = [...new Set(anchors.map(item => item.row))].sort((a,b) => a-b);
+    const rowY = rows.map(row => Math.min(...anchors.filter(item => item.row === row).map(item => item.anchor!.y)));
+    if (rowY.some((y,index) => index > 0 && y >= rowY[index-1]!)) return [];
+    const cells: Cell[] = [];
+    for (const item of anchors) {
+      const anchor = item.anchor!;
+      const rowIndex = rows.indexOf(item.row), columnIndex = columns.indexOf(item.column);
+      const columnX = columnStarts[columnIndex]!;
+      if (Math.abs(anchor.x - columnX) > 5) return [];
+      const upper = rowIndex === 0 ? top.y : (rowY[rowIndex-1]! + rowY[rowIndex]!) / 2 - 1.5;
+      const lower = rowIndex === rows.length-1 ? bottom.y : (rowY[rowIndex]! + rowY[rowIndex+1]!) / 2 - 1.5;
+      const right = columnStarts[columnIndex+1] ?? extraRight ?? Infinity;
+      const valueLeft = Math.max(...anchors.filter(other => other.column === item.column).map(other => other.anchor!.x + other.anchor!.width)) + 2;
+      const spanningAddress = table === 2 && item.row === 8 && item.column === 1;
+      const values = region.filter(piece => piece.x >= valueLeft && piece.x < (spanningAddress ? Infinity : right) && piece.y <= upper && piece.y > lower)
+        .sort((a,b) => Math.abs(a.y-b.y) > 2 ? b.y-a.y : a.x-b.x);
+      const location = { kind: 'PDF_LINE' as const, page: pdf[0]!.location.page, table, row: item.row, column: item.column, x: anchor.x, y: anchor.y };
+      cells.push({ text: item.label, location });
+      const joined = values.map(piece => piece.text).join(' ');
+      const text = table === 3 && item.row === 3 ? joined.replace(/\s+/g, '') : joined;
+      cells.push({ text, location: { ...location, column: item.column+1, x: values[0]?.x ?? anchor.x, y: values[0]?.y ?? anchor.y, pieces: values } });
+    }
+    return cells;
+  };
+  const students = build(s!, c!, [...student, [1,1,'T.C. KİMLİK NO/ UYRUĞU',''], [4,3,'E-POSTA ADRESİ /TELEFON NO',''], [5,3,'SAĞLIK YARDIM STATÜSÜ (*)','']], 1);
+  const companies = build(c!, e!, [...company, [1,3,'Yurtdışı Stajımı? (E/H)',''], [5,3,'Hafta Sonu Çalışılıyor mu? (E / H)',''], [7,3,'Ücret Alıyor mu?','']], 2);
+  const employers = build(e!, approval!, employer, 3, 'İmza / Kaşe');
+  return students.length && companies.length && employers.length ? [students, companies, employers] : [];
+}
 /** Accept only a complete known label/coordinate signature, never table number alone. */
 export function canonicalEk16(segments: ExtractionSegment[]) {
   const tables = new Map<number, Cell[]>();
   for (const s of segments) if(s.location.kind === 'DOCX_CELL' && s.location.table !== undefined) tables.set(s.location.table,[...(tables.get(s.location.table) ?? []),s]);
+  if (!tables.size) for (const [index, cells] of pdfTables(segments).entries()) tables.set(index+1, cells);
   const matches = (cells: Cell[], rules: Rule[]) => rules.every(([r,c,label])=>key(cell(cells,r,c)?.text ?? '')===key(label));
   const students=[...tables.values()].filter(t=>matches(t,student) && key(cell(t,1,1)?.text ?? '')===key('T.C. KİMLİK NO/ UYRUĞU') && key(cell(t,4,3)?.text ?? '')===key('E-POSTA ADRESİ /TELEFON NO') && key(cell(t,5,3)?.text ?? '').startsWith(key('SAĞLIK YARDIM STATÜSÜ')));
   const companies=[...tables.values()].filter(t=>matches(t,company) && key(cell(t,1,3)?.text ?? '').startsWith(key('Yurtdışı Stajımı')) && key(cell(t,5,3)?.text ?? '').startsWith(key('Hafta Sonu Çalışılıyor mu')) && key(cell(t,7,3)?.text ?? '').startsWith(key('Ücret Alıyor mu')));
@@ -46,10 +112,23 @@ export function canonicalEk16(segments: ExtractionSegment[]) {
     else for(const m of value.matchAll(/(evet|hayır|e|h)\s*[:.)-]?\s*(?:[☑☒]|\[x\])/g))emit(label,['e','evet'].includes(m[1]!)?'Evet':'Hayır',source);
   }
   // Weekend E/H is not a weekly schedule. Approval/signature cells are never parsed as names.
-  return { fields: output, visualChecks: visualChecks(e, [...tables.values()]) };
+  return { fields: output, visualChecks: s[0]?.location.kind === 'PDF_LINE' ? pdfApprovalChecks(segments) : visualChecks(e, [...tables.values()]) };
 }
 
 type Observed = 'EMPTY' | 'CONTENT_PRESENT';
+function pdfApprovalChecks(segments: ExtractionSegment[]): Record<string, Observed> {
+  const pieces = segments.flatMap(segment => segment.location.pieces ?? []).map(piece => ({ ...piece, text: pdfText(piece.text) }));
+  const student = pieces.find(piece => key(piece.text) === key('ÖĞRENCİNİN ONAYI'));
+  const advisor = pieces.find(piece => key(piece.text) === key('STAJ DANIŞMANI ONAYI'));
+  const notes = pieces.find(piece => key(piece.text) === key('ÖNEMLİ NOT'));
+  if (!student || !advisor || !notes || Math.abs(student.y-advisor.y)>5 || advisor.x<=student.x || notes.y>=student.y) return {};
+  const separator = (student.x + advisor.x) / 2;
+  const dates = pieces.filter(piece => piece.y < student.y && piece.y > notes.y && /^Tarih\s*:\s*\d{1,2}[./]\d{1,2}[./]\d{4}$/iu.test(piece.text.trim()));
+  const result: Record<string, Observed> = {};
+  if (dates.some(piece => piece.x < separator)) result.studentApprovalEmpty = 'CONTENT_PRESENT';
+  if (dates.some(piece => piece.x > separator)) result.advisorApprovalEmpty = 'CONTENT_PRESENT';
+  return result;
+}
 function visualChecks(employerCells: Cell[], tables: Cell[][]) {
   const result: Record<string, Observed> = {};
   const signature = cell(employerCells, 2, 3);

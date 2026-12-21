@@ -5,7 +5,7 @@ type Observation = 'EMPTY' | 'CONTENT_PRESENT';
 type Piece = NonNullable<ExtractionSegment['location']['pieces']>[number];
 const labelKey = (text: string) => text.toLocaleLowerCase('tr-TR').normalize('NFKD').replace(/\p{M}|[^a-zı]/gu, '').replace(/ı/g, 'i');
 
-export async function inspectSignatureArea(bytes: Buffer, segments: ExtractionSegment[]): Promise<Observation | undefined> {
+export async function inspectSignatureArea(bytes: Buffer, segments: ExtractionSegment[], horizontalSearch = 20): Promise<Observation | undefined> {
   const labels: Piece[][] = [];
   for (const segment of segments) {
     const pieces = segment.location.pieces ?? [];
@@ -45,8 +45,8 @@ export async function inspectSignatureArea(bytes: Buffer, segments: ExtractionSe
     }
   };
   const vertical = (x: number) => line(x, Math.floor(y1 - size / 2), Math.ceil(y2 + size / 2), true);
-  const left = edge(x1 - 3, Math.max(-1, x1 - size * 20), -1, vertical);
-  const right = edge(x2 + 3, Math.min(width, x2 + size * 20), 1, vertical);
+  const left = edge(x1 - 3, Math.max(-1, x1 - size * horizontalSearch), -1, vertical);
+  const right = edge(x2 + 3, Math.min(width, x2 + size * horizontalSearch), 1, vertical);
   if (left === undefined || right === undefined || right - left < x2 - x1 + size) return;
   const horizontal = (y: number) => line(y, left, right + 1, false);
   const top = edge(y1 - 2, Math.max(-1, y1 - size * 12), -1, horizontal);

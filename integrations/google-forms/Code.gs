@@ -42,13 +42,13 @@ function doPost(e) {
   var responses=form.getResponses();
   // Recover a committed Google response even if the receipt property write was interrupted.
   for(var i=0;i<responses.length;i++){
-   // getResponseForItem expects the original FormApp.Item, whereas createResponse uses TextItem.
-   var answer=responses[i].getResponseForItem(idQuestion);
+   var existingAnswers=responses[i].getItemResponses();
+   var answer=answerById_(existingAnswers,idQuestion.getId());
    if(answer&&answer.getResponse()===requestId){
     prior=responses[i].getId();
     var recovered=bridgeReceipt_(props,requestId,prior,body.document);
     if(documentLinkItem){
-     var documentAnswer=responses[i].getResponseForItem(linkQuestion);
+     var documentAnswer=answerById_(existingAnswers,linkQuestion.getId());
      if(!documentAnswer||documentAnswer.getResponse()!==driveLink_(recovered.document.id))throw new Error('DOCUMENT_RECEIPT_MISSING');
     }
     props.setProperty(key,prior);
@@ -126,10 +126,18 @@ function responseAccess_(props) {
  var linkId=props.getProperty('DOCUMENT_LINK_ITEM_ID');
  var linkQuestion=linkId?form.getItemById(Number(linkId)):null;
  for(var i=0;i<responses.length;i++){
-  responses[i].getResponseForItem(question);
-  if(linkQuestion)responses[i].getResponseForItem(linkQuestion);
+  var answers=responses[i].getItemResponses();
+  answerById_(answers,question.getId());
+  if(linkQuestion)answerById_(answers,linkQuestion.getId());
  }
- return {responseAccess:true,responseCount:responses.length};
+ return {responseAccess:true,responseCount:responses.length,bridgeVersion:'response-scan-v2'};
+}
+
+function answerById_(answers,itemId) {
+ for(var i=0;i<answers.length;i++){
+  if(String(answers[i].getItem().getId())===String(itemId))return answers[i];
+ }
+ return null;
 }
 
 function driveLink_(id) {

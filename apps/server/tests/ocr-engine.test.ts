@@ -7,7 +7,8 @@ import jwt from 'jsonwebtoken';
 import sharp from 'sharp';
 import {PDFDocument,StandardFonts} from 'pdf-lib';
 import {inspectExtraction} from '../src/services/inspection.js';
-import {ImageOcrExtractor} from '../src/services/extraction/extractors.js';
+import {ImageOcrExtractor, PdfExtractor} from '../src/services/extraction/extractors.js';
+import { OcrSpaceOcr } from '../src/services/extraction/ocrSpace.js';
 import { CloudVisionOcr } from '../src/services/extraction/cloudVisionOcr.js';
 import { LocalOcr } from '../src/services/extraction/localOcr.js';
 import {inspectSignatureArea} from '../src/services/extraction/signatureArea.js';
@@ -37,6 +38,27 @@ it('blank image does not invent text or fields',async()=>{
  const png=await sharp({create:{width:100,height:100,channels:3,background:'#fff'}}).png().toBuffer();
  const result=await new ImageOcrExtractor().extract(png);
  expect(result.status).toBe('EXTRACTION_UNAVAILABLE');expect(result.extractedFields.every(f=>f.extractionStatus==='MISSING')).toBe(true);
+});
+it('keeps PDF text fields when OCR only repeats those fields with recognition errors', async () => {
+  const previous = env.OCR_SPACE_API_KEY;
+  env.OCR_SPACE_API_KEY = 'synthetic-space-key';
+  const recognize = vi.spyOn(OcrSpaceOcr.prototype, 'recognize').mockResolvedValue([
+    { text: 'Ad soyad: Sentet ik Ogrenci', location: { kind: 'OCR_LINE', page: 1 } },
+  ]);
+  try {
+    const pdf = await PDFDocument.create();
+    const font = await pdf.embedFont(StandardFonts.Helvetica);
+    pdf.addPage().drawText('Ad soyad: Sentetik Ogrenci', { x: 50, y: 700, font });
+    const result = await new PdfExtractor().extract(Buffer.from(await pdf.save()));
+    expect(recognize).toHaveBeenCalled();
+    expect(result.recognitionMethod).toBe('TEXT_LAYER');
+    expect(result.extractedFields.find(field => field.fieldName === 'name')).toMatchObject({
+      rawValue: 'Sentetik Ogrenci', extractionStatus: 'EXTRACTED', sourceLocation: { kind: 'PDF_LINE' },
+    });
+  } finally {
+    recognize.mockRestore();
+    env.OCR_SPACE_API_KEY = previous;
+  }
 });
 it('detects a blank or marked combined signature area only with a detected label and enclosing borders', async () => {
  const label = { text: 'İmza / Kaşe', x: 100, y: 70, width: 84, height: 22 };

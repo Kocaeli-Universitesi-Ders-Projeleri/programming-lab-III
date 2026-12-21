@@ -57,6 +57,7 @@ function normalizedValue(key: string, raw: string): string | null {
   const value = raw.normalize('NFKC').replace(/\s+/g, ' ').trim();
   if (key==='identityNumber') return /^[1-9]\d{10}$/.test(value)?value:null;
   if (key==='studentNumber') return /^[A-Za-z0-9]+$/.test(value)?value:null;
+  if (key === 'website' && /^www\.[a-z0-9.-]+\.[a-z]{2,}(?:[/?#]\S*)?$/i.test(value)) return `https://${value}`;
   if (/email$/i.test(key)) return z.string().email().safeParse(value).success?value.toLowerCase():null;
   if (/phone$/i.test(key)||key==='fax') return /^\+?[\d ()/.-]{7,30}$/.test(value)&&value.replace(/\D/g,'').length>=7?value:null;
   if (['birthDate', 'startDate', 'endDate'].includes(key)) {
@@ -164,6 +165,12 @@ export function mapFields(segments: ExtractionSegment[], canonical = canonicalEk
   });
   return fields.flatMap(field => ['address', 'companyAddress'].includes(field.fieldName) ? [field, ...addressFields(field)] : [field]);
 }
+export function completeEk16Fields(fields: ExtractedField[]): boolean {
+  const engineerCount = Number(fields.find(field => field.fieldName === 'engineerCount')?.normalizedValue);
+  return fields.every(field => field.extractionStatus === 'EXTRACTED' ||
+    (field.extractionStatus === 'MISSING' && (['fax', 'website'].includes(field.fieldName) || field.fieldName === 'engineerDepartments' && engineerCount >= 5)));
+}
+
 export function extractionResult(extractorName: string, segments: ExtractionSegment[], errors: string[] = [], method?:DocumentExtractionResult['recognitionMethod']): DocumentExtractionResult {
   const rawText = segments.map(segment => segment.text).join('\n');
   if (rawText.length > 500000 || segments.length > 10000 || segments.some(segment => segment.text.length > 10000) || JSON.stringify(segments).length > 2000000) throw new Error('EXTRACTION_LIMIT');
@@ -172,8 +179,8 @@ export function extractionResult(extractorName: string, segments: ExtractionSegm
   const reviewable = extractedFields.filter(field => field.extractionStatus === 'LOW_CONFIDENCE').length;
   const hasOcr=segments.some(s=>s.location.kind==='OCR_LINE');
   const manualReviewFields = manualVisualChecks.map(field => ({ ...field, observed: canonical?.visualChecks[field.fieldName] }));
-  return { recognitionMethod:method??(hasOcr?(segments.some(s=>s.location.kind!=='OCR_LINE')?'MIXED':'OCR'):'TEXT_LAYER'), manualReviewFields, extractorName, extractorVersion: '1.4.0', templateVersion: canonical ? REAL_TEMPLATE_VERSION : TEMPLATE_VERSION, templateVerified: false,
-    status: !rawText.trim() ? 'EXTRACTION_UNAVAILABLE' : populated === extractedFields.length ? 'EXTRACTED' : 'PARTIAL',
+  return { recognitionMethod:method??(hasOcr?(segments.some(s=>s.location.kind!=='OCR_LINE')?'MIXED':'OCR'):'TEXT_LAYER'), manualReviewFields, extractorName, extractorVersion: '1.5.0', templateVersion: canonical ? REAL_TEMPLATE_VERSION : TEMPLATE_VERSION, templateVerified: false,
+    status: !rawText.trim() ? 'EXTRACTION_UNAVAILABLE' : populated === extractedFields.length || (canonical && completeEk16Fields(extractedFields)) ? 'EXTRACTED' : 'PARTIAL',
     rawText, extractedFields, fieldSources: segments, extractionErrors: [...errors, canonical ? 'Ek-16 tablo yerleşimi tanındı.' : 'Ek-16 tablo yerleşimi otomatik olarak tanınamadı.', ...(!rawText.trim() ? ['Okunabilir metin bulunamadı; alanlar manuel incelenmelidir.'] : !populated && !reviewable ? ['Metin okundu; güvenilir etiket/değer eşlemesi bulunamadı.'] : reviewable ? [`${reviewable} alan okundu ve manuel doğrulama gerekiyor.`] : [])] };
 }
 export function unavailableExtraction(message: string): DocumentExtractionResult {

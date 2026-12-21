@@ -16,8 +16,11 @@ export function ExtractionResultView({ result, labels = {} }: { result: Document
   const showConfidence = result.recognitionMethod === 'OCR' || result.recognitionMethod === 'MIXED'
     || result.extractedFields.some(field => field.sourceLocation?.kind === 'OCR_LINE' || field.confidence != null);
   const columns = ['Alan', 'Belgeden okunan', 'Durum', ...(showConfidence ? ['OCR güveni'] : []), 'Kaynak'];
+  const engineerCount = result.extractedFields.find(field => field.fieldName === 'engineerCount' && field.extractionStatus === 'EXTRACTED');
+  const engineerDepartmentsOptional = engineerCount && Number(engineerCount.normalizedValue) >= 5;
   return <div><p className="mt-3 font-medium text-primary">{statuses[result.status]}</p>
     {result.recognitionMethod && <p className="mt-2 text-xs text-slate-500">Okuma yöntemi · {methods[result.recognitionMethod]}</p>}
+    {result.handwritingEngine === 'OCR_SPACE' && <p className="mt-2 text-xs text-slate-500">OCR.space alan bazında güven puanı sağlamıyor. Okunan değerleri belge üzerinden doğrulayın.</p>}
     {visualFields.length > 0 && <ul className="mt-4 space-y-1 text-sm text-slate-700">
       {visualFields.map(field => <li key={field.fieldName}>{visualLabels[field.fieldName] ?? field.fieldName} · {field.observed === 'EMPTY' ? 'Boş' : field.observed === 'CONTENT_PRESENT' ? 'İz veya içerik bulundu' : 'Boşluk belirlenemedi'}</li>)}
     </ul>}
@@ -32,7 +35,7 @@ export function ExtractionResultView({ result, labels = {} }: { result: Document
           {result.extractedFields.map(field => <tr key={field.fieldName}>
             <td className="border-b px-3 py-3">{labels[field.fieldName] ?? field.fieldName}</td>
             <td className="max-w-xs break-words border-b px-3 py-3">{field.fieldName === 'identityNumber' && field.rawValue ? '•••••••' + field.rawValue.slice(-4) : field.rawValue || '—'}</td>
-            <td className="border-b px-3 py-3 text-xs">{fields[field.extractionStatus]}</td>
+            <td className="border-b px-3 py-3 text-xs">{field.extractionStatus === 'LOW_CONFIDENCE' && field.confidence == null ? 'OCR güveni ölçülmedi — manuel inceleme gerekli' : field.fieldName === 'engineerDepartments' && field.extractionStatus === 'MISSING' && engineerDepartmentsOptional ? 'Gerekli değil (en az 5 mühendis)' : fields[field.extractionStatus]}</td>
             {showConfidence && <td className="whitespace-nowrap border-b px-3 py-3 text-xs">
               {field.confidence != null && Number.isFinite(field.confidence)
                 ? `${field.confidence.toFixed(1)} / 100`

@@ -24,23 +24,20 @@ it('only successful submit creates a receipt and repeating the same request does
  expect(submit).toHaveBeenCalledOnce();expect(release).toHaveBeenCalledTimes(2);
 });
 it('recovers an existing Google response if the receipt write was interrupted',()=>{
- const question=items[0];
- question.asTextItem=()=>({...question});
- const readAnswer=vi.fn((given:any)=>{if(given!==question)throw new Error('getResponseForItem expects Item');return {getResponse:()=>requestId};});
- form.getResponses=()=>[{getResponseForItem:readAnswer,getId:()=> 'recovered-id'}];
+ const readAnswers=vi.fn(()=>[{getItem:()=>({getId:()=>1}),getResponse:()=>requestId}]);
+ form.getResponses=()=>[{getItemResponses:readAnswers,getId:()=> 'recovered-id'}];
  expect(send().receipt).toBe('recovered-id');expect(submit).not.toHaveBeenCalled();
- expect(readAnswer).toHaveBeenCalledWith(question);
+ expect(readAnswers).toHaveBeenCalledOnce();
 });
-it('reads existing unrelated responses using the generic question item before submitting a new response',()=>{
- const question=items[0];question.asTextItem=()=>({...question});
- const readAnswer=vi.fn((given:any)=>{if(given!==question)throw new Error('getResponseForItem expects Item');return {getResponse:()=> 'other-request'};});
- form.getResponses=()=>[{getResponseForItem:readAnswer,getId:()=> 'other-id'}];
+it('reads existing unrelated responses by item ID before submitting a new response',()=>{
+ const readAnswers=vi.fn(()=>[{getItem:()=>({getId:()=>2}),getResponse:()=>requestId}]);
+ form.getResponses=()=>[{getItemResponses:readAnswers,getId:()=> 'other-id'}];
  expect(send()).toMatchObject({success:true,receipt:'real-response-id'});
- expect(readAnswer).toHaveBeenCalledWith(question);expect(submit).toHaveBeenCalledOnce();
+ expect(readAnswers).toHaveBeenCalledOnce();expect(submit).toHaveBeenCalledOnce();
  context.console={log:vi.fn()};
  context.checkBridgeResponseAccess();
- expect(JSON.parse(context.console.log.mock.calls[0][0])).toEqual({responseAccess:true,responseCount:1});
- expect(send({operation:'response-access'})).toEqual({responseAccess:true,responseCount:1});
+ expect(JSON.parse(context.console.log.mock.calls[0][0])).toEqual({responseAccess:true,responseCount:1,bridgeVersion:'response-scan-v2'});
+ expect(send({operation:'response-access'})).toEqual({responseAccess:true,responseCount:1,bridgeVersion:'response-scan-v2'});
  expect(send({operation:'response-access',token:'wrong'}).code).toBe('AUTH_FAILED');
  expect(submit).toHaveBeenCalledOnce();
 });
@@ -140,14 +137,13 @@ it('recovers a document submission using the original request and Drive-link ite
  idQuestion.asTextItem=()=>({...idQuestion});linkQuestion.asTextItem=()=>({...linkQuestion});
  const sent=send({document});expect(sent.success).toBe(true);
  delete props['receipt:'+requestId];
- const readAnswer=vi.fn((given:any)=>{
-  if(given===idQuestion)return {getResponse:()=>requestId};
-  if(given===linkQuestion)return {getResponse:()=> 'https://drive.google.com/file/d/synthetic-drive-id/view'};
-  throw new Error('getResponseForItem expects Item');
- });
- form.getResponses=()=>[{getId:()=> 'real-response-id',getResponseForItem:readAnswer}];
+ const readAnswers=vi.fn(()=>[
+  {getItem:()=>({getId:()=>linkQuestion.getId()}),getResponse:()=> 'https://drive.google.com/file/d/synthetic-drive-id/view'},
+  {getItem:()=>({getId:()=>idQuestion.getId()}),getResponse:()=>requestId},
+ ]);
+ form.getResponses=()=>[{getId:()=> 'real-response-id',getItemResponses:readAnswers}];
  expect(send({document})).toEqual(sent);
- expect(readAnswer).toHaveBeenCalledWith(idQuestion);expect(readAnswer).toHaveBeenCalledWith(linkQuestion);
+ expect(readAnswers).toHaveBeenCalledOnce();
  expect(submit).toHaveBeenCalledOnce();expect(folder.createFile).toHaveBeenCalledOnce();
 });
 it('reuses the verified Drive file when Form submission initially fails',()=>{

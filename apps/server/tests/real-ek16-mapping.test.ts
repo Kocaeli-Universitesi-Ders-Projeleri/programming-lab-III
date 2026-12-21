@@ -7,6 +7,8 @@ import * as CFB from 'cfb';
 import { XMLParser, XMLBuilder } from 'fast-xml-parser';
 import { DocxExtractor } from '../src/services/extraction/extractors.js';
 import { canonicalEk16, REAL_TEMPLATE_VERSION } from '../src/services/extraction/realEk16Mapping.js';
+import { extractionResult } from '../src/services/extraction/fieldMapping.js';
+import type { ExtractionSegment } from '@kou/shared';
 type Node = Record<string, any>;
 const template = fileURLToPath(new URL('../../../ek-16.docx', import.meta.url));
 const ek17 = fileURLToPath(new URL('../../../ek-17.xlsx', import.meta.url));
@@ -55,6 +57,57 @@ async function fixture(changes:Change[]=[],control=false) {
 }
 async function extract(changes:Change[]=[],control=false){return new DocxExtractor().extract(await fixture(changes,control));}
 const field=(result:Awaited<ReturnType<typeof extract>>,name:string)=>result.extractedFields.find(f=>f.fieldName===name)!;
+it('recognizes the PDF form columns, multiline values, encoding and approval dates from native text', () => {
+  const segments: ExtractionSegment[] = [];
+  const add = (x: number, y: number, text: string) => segments.push({ text, location: { kind: 'PDF_LINE', page: 1, x, y, pieces: [{ text, x, y, width: text.length * 3, height: 8 }] } });
+  const pair = (x: number, valueX: number, y: number, label: string, value: string) => { add(x,y,label); add(valueX,y,value); };
+  add(280, 630, 'ÖĞRENCĠNĠN');
+  const studentRows = [
+    ['T.C. KĠMLĠK NO/ UYRUĞU', '10000000146 / TR', 'BÖLÜMÜ', 'Yazılım Mühendisliği'],
+    ['ADI SOYADI', 'Özgür Şahin', 'DAHA ÖNCE YAPTIĞI STAJ GÜN SAYISI', '0'],
+    ['DOĞUM TARĠHĠ', '15.01.2003', 'ÖĞRETĠM YILI', '2026-2027'],
+    ['ÖĞRENCĠ NUMARASI', '0012345', 'E-POSTA ADRESĠ /TELEFON NO', 'student@example.test /'],
+    ['ĠKAMETGÂH ADRESĠ', 'Örnek Mahallesi Test Sokak', 'SAĞLIK YARDIM STATÜSÜ (*)', '1-☐ 2-☒'],
+  ];
+  studentRows.forEach(([left,value,right,rightValue], index) => {
+    const y = 610-index*20;
+    pair(76,202,y,left!,value!); pair(282,431,y,right!,rightValue!);
+  });
+  add(431, 541, '+905550000001');
+  add(202, 520, 'No: 1 Daire: 2 Ġzmit / Kocaeli');
+  add(270, 480, 'STAJ YAPILAN YERĠN');
+  const companyRows = [
+    ['Adı', 'Sentetik BiliĢim', 'YurtdıĢı Stajımı? (E/H)', 'H'],
+    ['Hizmet Alanı', 'Yazılım', 'Staj BaĢlama Tarih', '01.07.2027'],
+    ['Telefon No', '+905550000002', 'Staj BitiĢ Tarihi', '31.07.2027'],
+    ['Faks No', '', 'Staj Gün Sayısı', '22'],
+    ['E-Posta Adresi', 'company@example.test', 'Hafta Sonu ÇalıĢılıyor mu? (E / H)', 'H'],
+    ['Web Adresi', 'www.example.test', 'ÇalıĢan Sayısı', '25'],
+    ['Mühendis Sayısı', '5', 'Ücret Alıyor mu?', 'E'],
+  ];
+  companyRows.forEach(([left,value,right,rightValue], index) => {
+    const y = 460-index*20;
+    pair(76,190,y,left!,value!); pair(309,444,y,right!,rightValue!);
+  });
+  add(366, 440, 'i');
+  pair(76,190,320,'Adres Bilgisi','Merkez Mahallesi Test Cadde No: 3 Daire: 4 Gebze / Kocaeli');
+  add(250,300,'ĠġVEREN VEYA YETKĠLĠNĠN');
+  pair(79,197,280,'Adı Soyadı','Çağrı Öztürk');
+  pair(79,197,260,'Görev / Unvanı','Yazılım Müdürü');
+  pair(79,197,240,'E-Posta adresi','employer@example.');
+  add(197,232,'test'); add(314,240,'Ġmza / KaĢe');
+  pair(79,197,220,'Telefon No','+905550000003');
+  add(145,200,'ÖĞRENCĠNĠN ONAYI'); add(383,200,'STAJ DANIġMANI ONAYI');
+  add(76,160,'Tarih: 01.06.2027'); add(313,160,'Tarih: 02.06.2027'); add(71,100,'ÖNEMLĠ NOT:');
+  const result = extractionResult('PdfExtractor', segments);
+  expect(result.templateVersion).toBe(REAL_TEMPLATE_VERSION);
+  for (const [name,value] of Object.entries({ name:'Özgür Şahin', studentNumber:'0012345', nationality:'TR', healthStatus:'2', phone:'+905550000001', companyName:'Sentetik Bilişim', startDate:'2027-07-01', employerEmail:'employer@example.test', employerName:'Çağrı Öztürk', apartmentNumber:'2', companyApartmentNumber:'4' })) {
+    expect(field(result,name),name).toMatchObject({ normalizedValue:value, extractionStatus:'EXTRACTED', sourceLocation:{kind:'PDF_LINE',page:1} });
+  }
+  expect(result.manualReviewFields?.filter(item => item.fieldName.endsWith('ApprovalEmpty')).map(item => item.observed)).toEqual(['CONTENT_PRESENT','CONTENT_PRESENT']);
+  expect(field(result,'website')).toMatchObject({ rawValue:'www.example.test', normalizedValue:'https://www.example.test' });
+  expect(result.status).toBe('EXTRACTED');
+});
 it('gerçek boş Ek-16 yapısını tanır; açıklama ve onay metinlerini öğrenci verisi saymaz',async()=>{
   const result=await new DocxExtractor().extract(await readFile(template));
   expect(result.templateVersion).toBe(REAL_TEMPLATE_VERSION);

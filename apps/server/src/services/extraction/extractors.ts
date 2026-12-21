@@ -5,7 +5,8 @@ import { inspectSignatureArea, reportSignatureArea } from './signatureArea.js';
 import yauzl from 'yauzl';
 import { XMLParser } from 'fast-xml-parser';
 import type { DocumentExtractionResult, ExtractionSegment } from '@kou/shared';
-import { extractionResult, mapFields, unavailableExtraction } from './fieldMapping.js';
+import { completeEk16Fields, extractionResult, mapFields, unavailableExtraction } from './fieldMapping.js';
+import { canonicalEk16 } from './realEk16Mapping.js';
 
 export abstract class DocumentExtractor {
   abstract supports(mime: string): boolean;
@@ -88,7 +89,7 @@ export class PdfExtractor extends DocumentExtractor {
     const task = getDocument({ data: Uint8Array.from(bytes), disableFontFace: true, useSystemFonts: false, useWorkerFetch: false, useWasm: false, stopAtErrors: true, verbosity: 0, maxImageSize: 16000000 });
     const segments: ExtractionSegment[] = [], errors:string[]=[];
     const ocr=new LocalOcr(), vision=cloudReader();
-    let ocrPages=0, visionPages=0, usedVision=false;
+    let ocrPages=0, visionPages=0, completeNativePages=0, usedVision=false;
     const signatureAreas: ('EMPTY' | 'CONTENT_PRESENT')[] = [];
     const addRasterPage = async (image: Buffer, recognized: ExtractionSegment[]) => {
       segments.push(...recognized);
@@ -102,10 +103,20 @@ export class PdfExtractor extends DocumentExtractor {
         const page = await pdf.getPage(pageNo), content = await page.getTextContent();
         const items = content.items.filter((item): item is import('pdfjs-dist/types/src/display/api.js').TextItem => 'str' in item).filter(item => item.str.trim());
         if (items.length > 10000) throw new Error('PDF_TEXT_LIMIT');
+        const nativeSegments: ExtractionSegment[] = [];
+        items.sort((a, b) => Math.abs(a.transform[5] - b.transform[5]) > 2 ? b.transform[5] - a.transform[5] : a.transform[4] - b.transform[4]);
+        let line: typeof items = [];
+        const flush = () => { if (!line.length) return; nativeSegments.push({ text: line.map(item => item.str).join('\t'), location: { kind: 'PDF_LINE', page: pageNo, x: line[0]!.transform[4], y: line[0]!.transform[5], pieces: line.map(item => ({ text: item.str, x: item.transform[4], y: item.transform[5], width: item.width, height: item.height })) } }); line = []; };
+        for (const item of items) { if (line.length && Math.abs(line[0]!.transform[5] - item.transform[5]) > 2) flush(); line.push(item); } flush();
+        const nativeTemplate = canonicalEk16(nativeSegments);
+        const nativeFields = mapFields(nativeSegments, nativeTemplate);
+        const completeNativeForm = nativeTemplate && completeEk16Fields(nativeFields);
         let rendered: Buffer | undefined;
+        const base = page.getViewport({ scale: 1 });
+        const scale = Math.min(3, 2400 / base.width, 3200 / base.height);
+        const viewport = page.getViewport({ scale });
         const render = async () => {
           if (rendered) return rendered;
-          const viewport=page.getViewport({scale:2});
           if(viewport.width*viewport.height>12000000)throw new Error('OCR_PIXEL_LIMIT');
           const {createCanvas}=await import('@napi-rs/canvas');
           const canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height));
@@ -113,6 +124,21 @@ export class PdfExtractor extends DocumentExtractor {
           rendered=canvas.toBuffer('image/png');
           return rendered;
         };
+        if (completeNativeForm) {
+          completeNativePages++;
+          segments.push(...nativeSegments);
+          try {
+            const rasterSegments = nativeSegments.map(segment => ({ ...segment, location: { ...segment.location, pieces: segment.location.pieces?.map(piece => {
+              const [x1, y1] = viewport.convertToViewportPoint(piece.x, piece.y + piece.height);
+              const [x2, y2] = viewport.convertToViewportPoint(piece.x + piece.width, piece.y);
+              return { text: piece.text.replace(/Ġ/g, 'İ').replace(/[Ģġ]/g, 'ş'), x: Math.min(x1!, x2!), y: Math.min(y1!, y2!), width: Math.abs(x2!-x1!), height: Math.abs(y2!-y1!) };
+            }) } }));
+            const signature = await inspectSignatureArea(await render(), rasterSegments, 40);
+            if (signature) signatureAreas.push(signature);
+          } catch { /* The signature remains available for manual inspection. */ }
+          page.cleanup();
+          continue;
+        }
         if (vision.configured && visionPages < OCR_MAX_PAGES) {
           visionPages++;
           try {
@@ -120,6 +146,14 @@ export class PdfExtractor extends DocumentExtractor {
             const recognized = await vision.recognize(image, pageNo);
             if (vision instanceof OcrSpaceOcr) errors.push(...vision.warnings.splice(0));
             if (recognized.length) {
+              const recognizedFields = mapFields(recognized).filter(field => field.normalizedValue !== null);
+              if (nativeFields.some(field => field.extractionStatus === 'EXTRACTED') && recognizedFields.every(field => nativeFields.some(native => native.fieldName === field.fieldName && native.extractionStatus === 'EXTRACTED'))) {
+                segments.push(...nativeSegments);
+                const signature = await inspectSignatureArea(image, recognized).catch(() => undefined);
+                if (signature) signatureAreas.push(signature);
+                page.cleanup();
+                continue;
+              }
               await addRasterPage(image, recognized);
               usedVision = true;
               page.cleanup();
@@ -139,17 +173,14 @@ export class PdfExtractor extends DocumentExtractor {
           catch { errors.push('Sayfa '+pageNo+': OCR tamamlanamadı; manuel inceleme gerekli.'); }
           page.cleanup();continue;
         }
-        items.sort((a, b) => Math.abs(a.transform[5] - b.transform[5]) > 2 ? b.transform[5] - a.transform[5] : a.transform[4] - b.transform[4]);
-        let line: typeof items = [];
-        const flush = () => { if (!line.length) return; segments.push({ text: line.map(item => item.str).join('\t'), location: { kind: 'PDF_LINE', page: pageNo, x: line[0]!.transform[4], y: line[0]!.transform[5], pieces: line.map(item => ({ text: item.str, x: item.transform[4], y: item.transform[5], width: item.width, height: item.height })) } }); line = []; };
-        for (const item of items) { if (line.length && Math.abs(line[0]!.transform[5] - item.transform[5]) > 2) flush(); line.push(item); } flush();
+        segments.push(...nativeSegments);
         page.cleanup();
       }
       const result=extractionResult('PdfExtractor', segments,errors,ocrPages||usedVision?(segments.some(s=>s.location.kind==='PDF_LINE')?'MIXED':'OCR'):'TEXT_LAYER');
       if (signatureAreas.length === 1) reportSignatureArea(result, signatureAreas[0]);
       if(usedVision)result.handwritingEngine=vision.engine;
       if(ocrPages)result.extractionErrors.push('Yerel OCR kullanılan sayfalarda el yazısını belge üzerinden kontrol edin.');
-      if(vision.configured&&visionPages<pdf.numPages)result.extractionErrors.push('El yazısı analizi ilk üç sayfayla sınırlıdır.');
+      if(vision.configured&&visionPages+completeNativePages<pdf.numPages)result.extractionErrors.push('El yazısı analizi ilk üç sayfayla sınırlıdır.');
       if(errors.length&&result.status==='EXTRACTED')result.status='PARTIAL';
       return result;
     } finally { await ocr.close();await task.destroy(); }
