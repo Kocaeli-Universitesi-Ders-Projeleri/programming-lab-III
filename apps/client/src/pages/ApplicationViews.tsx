@@ -54,12 +54,33 @@ export function ApplicationDetail() {
 }
 function DocumentViewer({ document: doc }: { document: Doc }) {
   const [url, setUrl] = useState(''), [busy, setBusy] = useState(false);
+  const [restoreFile, setRestoreFile] = useState<File>();
+  const cache = useQueryClient();
   useEffect(() => () => { if (url) URL.revokeObjectURL(url); }, [url]);
   async function preview() {
     setBusy(true);
     try { const response = await api.get(`/documents/${doc._id}/download`, { responseType: 'blob', timeout: 30000 }); setUrl(URL.createObjectURL(new Blob([response.data], { type: doc.mime }))); }
     catch { toast.error('Belge alınamadı.'); } finally { setBusy(false); }
   }
-  return <><p className="break-all text-sm">{doc.originalName}</p><p className="mt-2 text-xs text-slate-500">{(doc.size / 1024 / 1024).toFixed(2)} MB · {doc.mime}</p><div className="mt-4 flex flex-wrap gap-3"><Button asChild variant="outline"><a href={`/api/v1/documents/${doc._id}/download`}><Download size={16}/>Belgeyi indir</a></Button>{(doc.mime.startsWith('image/') || doc.mime === 'application/pdf') && <Button onClick={preview} disabled={busy}><Eye size={16}/>{busy ? 'Açılıyor…' : 'Önizlemeyi aç'}</Button>}</div>{url && (doc.mime === 'application/pdf' ? <iframe title="Yüklenen belge önizlemesi" sandbox="" src={url} className="mt-5 h-[32rem] w-full rounded-lg border"/> : <img src={url} alt="Yüklenen Ek-16 belgesi" className="mt-5 max-h-[36rem] max-w-full rounded-lg border"/>)}{!doc.mime.startsWith('image/') && doc.mime !== 'application/pdf' && <p className="mt-5 text-sm leading-6 text-slate-500">Word belgeleri tarayıcı içinde görüntülenemez. Dosyayı indirip Word veya uyumlu bir uygulamayla açın.</p>}</>;
+  async function restore() {
+    if (!restoreFile) return;
+    setBusy(true);
+    try {
+      const body = new FormData();
+      body.append('file', restoreFile);
+      await api.post(`/documents/${doc._id}/restore`, body, { timeout: 60000 });
+      setRestoreFile(undefined);
+      await cache.invalidateQueries({ queryKey: ['application-google-form'] });
+      toast.success('Orijinal belge geri yüklendi.');
+    } catch (error) {
+      toast.error((error as { response?: { data?: { message?: string } } }).response?.data?.message ?? 'Belge geri yüklenemedi.');
+    } finally { setBusy(false); }
+  }
+  return <><p className="break-all text-sm">{doc.originalName}</p><p className="mt-2 text-xs text-slate-500">{(doc.size / 1024 / 1024).toFixed(2)} MB · {doc.mime}</p><div className="mt-4 flex flex-wrap gap-3"><Button asChild variant="outline"><a href={`/api/v1/documents/${doc._id}/download`}><Download size={16}/>Belgeyi indir</a></Button>{(doc.mime.startsWith('image/') || doc.mime === 'application/pdf') && <Button onClick={preview} disabled={busy}><Eye size={16}/>{busy ? 'Açılıyor…' : 'Önizlemeyi aç'}</Button>}</div>{url && (doc.mime === 'application/pdf' ? <iframe title="Yüklenen belge önizlemesi" sandbox="" src={url} className="mt-5 h-[32rem] w-full rounded-lg border"/> : <img src={url} alt="Yüklenen Ek-16 belgesi" className="mt-5 max-h-[36rem] max-w-full rounded-lg border"/>)}{!doc.mime.startsWith('image/') && doc.mime !== 'application/pdf' && <p className="mt-5 text-sm leading-6 text-slate-500">Word belgeleri tarayıcı içinde görüntülenemez. Dosyayı indirip Word veya uyumlu bir uygulamayla açın.</p>}
+    <details className="mt-5 text-sm"><summary className="cursor-pointer font-medium text-teal">Orijinal belgeyi geri yükle</summary>
+      <p className="mt-2 text-slate-500">Dosya eksikse daha önce yüklediğiniz dosyanın aynısını seçin.</p>
+      <input type="file" aria-label="Geri yüklenecek orijinal belge" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" disabled={busy} onChange={event => setRestoreFile(event.target.files?.[0])} className="mt-3 block w-full rounded-lg border border-slate-300 p-3"/>
+      <Button type="button" variant="outline" className="mt-3" onClick={() => void restore()} disabled={busy || !restoreFile}><Upload size={16}/>Belgeyi geri yükle</Button>
+    </details></>;
 }
 const fieldLabels: Record<string, string> = { neighborhood: "Mahalle", street: "Cadde / sokak", buildingNumber: "Bina numarası", apartmentNumber: "Daire numarası", district: "İlçe", city: "İl", companyNeighborhood: "İşyeri mahallesi", companyStreet: "İşyeri cadde / sokak", companyBuildingNumber: "İşyeri bina numarası", companyApartmentNumber: "İşyeri daire numarası", companyDistrict: "İşyeri ilçesi", companyCity: "İşyeri ili", name: 'Ad soyad', studentNumber: 'Öğrenci numarası', identityNumber: 'TC / yabancı kimlik', nationality: 'Uyruk', department: 'Bölüm', birthDate: 'Doğum tarihi', academicYear: 'Öğretim yılı', semester: 'Yarıyıl', previousInternshipDays: 'Önceki staj günü', email: 'E-posta', phone: 'Telefon', address: 'İkametgâh adresi', healthStatus: 'Sağlık yardımı statüsü', startDate: 'Staj başlangıcı', endDate: 'Staj bitişi', submissionDate: 'Teslim tarihi', workingDays: 'Çalışma günleri', declaredDays: 'Beyan edilen gün', companyName: 'İşyeri', abroad: 'Yurt dışı staj', serviceArea: 'Hizmet alanı', companyPhone: 'İşyeri telefonu', fax: 'Faks', companyEmail: 'İşyeri e-postası', website: 'Web adresi', employeeCount: 'Çalışan sayısı', engineerCount: 'Mühendis sayısı', engineerDepartments: 'Mühendislerin mezun oldukları bölümler', paid: 'Ücret alınıyor', companyAddress: 'İşyeri adresi', employerName: 'Yetkili adı', employerTitle: 'Yetkili unvanı', employerEmail: 'Yetkili e-postası', employerPhone: 'Yetkili telefonu' };

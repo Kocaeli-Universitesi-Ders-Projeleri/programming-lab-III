@@ -20,7 +20,7 @@ import { unavailableExtraction } from '../services/extraction/fieldMapping.js';
 import { ComparisonReport } from '../models/ComparisonReport.js';
 import { generateComparison, readComparison, requireCurrentComparison } from '../services/comparisonReports.js';
 import { userLimit } from '../middleware/rateLimits.js';
-import { savePrivateFile, removePrivateFile, readPrivateFile } from '../services/privateStorage.js';
+import { savePrivateFile, removePrivateFile, readPrivateFile, privateStorageBackend } from '../services/privateStorage.js';
 import { buildApplicationReport } from '../services/buildApplicationReport.js';
 import { normalizeApplicationContacts } from '../validators/rules.js';
 import { HttpError } from '../utils/httpError.js';
@@ -200,6 +200,39 @@ applicationRoutes.get('/documents/:id/download', async (req, res) => {
   catch { throw new HttpError(503, 'Belge alınamadı veya bütünlüğü doğrulanamadı. Staj komisyonuyla iletişime geçin.'); }
   res.setHeader('Cache-Control', 'no-store'); res.attachment(document.originalName); res.type(document.mime); res.send(bytes);
 });
+applicationRoutes.post('/documents/:id/restore', uploadLimit, admitHeavyWork, fileUpload, withHeavyWork(async (req, res) => {
+  if (!objectIdSchema.safeParse(req.params.id).success) throw new HttpError(404, 'Belge bulunamadı.');
+  const ownerFilter = req.authUser!.role === 'ROLE_STUDENT' ? { owner: req.authUser!.id } : {};
+  const document = await Document.findOne({ _id: req.params.id, ...ownerFilter }).select('+storageKey');
+  if (!document) throw new HttpError(404, 'Belge bulunamadı.');
+  const applicationFilter = { _id: document.application, document: document._id, deletedAt: null, ...(req.authUser!.role === 'ROLE_STUDENT' ? { student: req.authUser!.id } : {}) };
+  const record = await Application.findOne(applicationFilter).select('formVersion');
+  if (!record) throw new HttpError(404, 'Belge bulunamadı.');
+  if (!req.file || !z.object({}).strict().safeParse(req.body).success) throw new HttpError(400, 'Tek bir orijinal belge yükleyin.');
+  if (req.file.size !== document.size || createHash('sha256').update(req.file.buffer).digest('hex') !== document.sha256) throw new HttpError(409, 'Dosya kayıtlı orijinal belgeyle birebir eşleşmiyor.');
+  const ext = document.storageKey.split('.').at(-1)!;
+  let key = document.storageKey;
+  const alreadyStored = (key.startsWith('mongo:') || privateStorageBackend() === 'filesystem')
+    && await readPrivateFile(key, document.size!, document.sha256!).then(() => true).catch(() => false);
+  const session = await mongoose.startSession();
+  let committed = false;
+  try {
+    if (!alreadyStored) key = await savePrivateFile(req.file.buffer, ext);
+    await session.withTransaction(async () => {
+      const current = await Application.findOne(applicationFilter).select('formVersion').session(session);
+      if (!current) throw new HttpError(409, 'Başvurunun belgesi değişmiş.');
+      const updated = await Document.updateOne({ _id: document._id, storageKey: document.storageKey, ...ownerFilter }, { $set: { storageKey: key } }, { session });
+      if (!updated.matchedCount) throw new HttpError(409, 'Belge başka bir işlem tarafından güncellenmiş.');
+      await GoogleFormSubmission.updateOne({ application: current._id, sourceVersion: current.formVersion ?? 1, status: { $in: ['PENDING', 'FAILED'] }, lastError: 'DOCUMENT_UNAVAILABLE' }, { $set: { status: 'PENDING', nextAttemptAt: new Date(), lastError: null } }, { session });
+      await AuditLog.create([{ user: req.authUser!.id, application: current._id, event: 'DOCUMENT_RESTORED', details: { document: document._id }, ip: req.ip }], { session });
+    });
+    committed = true;
+  } finally {
+    await session.endSession();
+    if (key !== document.storageKey && !committed && !await Document.exists({ _id: document._id, storageKey: key }).catch(() => true)) await removePrivateFile(key);
+  }
+  res.json({ message: 'Orijinal belge geri yüklendi.' });
+}));
 applicationRoutes.patch('/admin/applications/:id/status', adminOnly, async (req, res) => {
   const input = z.object({ status: z.enum(['UNDER_REVIEW', 'INVALID', 'APPROVED', 'COMPLETED']), note: z.string().trim().max(1000).default(''), testApproval: z.boolean().default(false), confirmedName: studentNamePartsSchema.optional() }).safeParse(req.body);
   if (!input.success || (input.data.status === 'INVALID' && !input.data.note)) throw new HttpError(400, 'Geçerli durum ve düzeltme gerekçesi girin.');

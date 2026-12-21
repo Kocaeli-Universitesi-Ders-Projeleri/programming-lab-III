@@ -4,7 +4,7 @@
 
 ## Yedek kapsamı
 
-MongoDB kayıtları ve özel belge dizini birlikte korunmalıdır. Yalnızca Atlas snapshot'ı belgeleri içermez. Kaynak/config sürümü ve doğrulama konfigürasyonu da kaydedilir; parolalar yedek manifestine veya komut satırına yazılmaz. Şifreleme anahtarları ayrı yetkili kasada tutulur. Öğrenci kimlik/sağlık verisi nedeniyle erişim, saklama süresi ve imha politikası kurumca onaylanmalıdır.
+MongoDB kayıtları ve özel belge dizini birlikte korunmalıdır. MongoDB depolaması kullanıldığında `privateDocuments.files` ve `privateDocuments.chunks` koleksiyonları Ek-16 belgelerini içerir ve snapshot kapsamına alınmalıdır. Eski dosya sistemi kayıtları ve Ek-17 çıktıları için özel dizin ayrıca yedeklenir. Kaynak/config sürümü ve doğrulama konfigürasyonu da kaydedilir; parolalar yedek manifestine veya komut satırına yazılmaz. Şifreleme anahtarları ayrı yetkili kasada tutulur. Öğrenci kimlik/sağlık verisi nedeniyle erişim, saklama süresi ve imha politikası kurumca onaylanmalıdır.
 
 Önerilen başlangıç hedefi günlük yedek ve 30 gün saklama; RPO 24 saat, RTO 4 saat. Bunlar sağlanmış SLA değildir. Kurum ihtiyacına göre kararlaştırılıp restore süresi ölçülmelidir.
 

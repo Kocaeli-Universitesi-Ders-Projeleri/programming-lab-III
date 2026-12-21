@@ -29,6 +29,7 @@ const schema = z.object({
   JWT_SECRET: z.string().min(32),
   MAX_DOCUMENT_MB: z.coerce.number().int().min(1).max(20).default(10),
   PRIVATE_STORAGE_DIR: z.string().trim().optional().transform(v => v || undefined).refine(v => !v || isAbsolute(v), 'Depolama yolu mutlak olmalı.'),
+  PRIVATE_STORAGE_BACKEND: z.enum(['filesystem', 'mongodb']).optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   LISTEN_HOST: z.string().default('0.0.0.0').refine(v => isIP(v) > 0, 'LISTEN_HOST bir IP adresi olmalı.'),
   CLIENT_ORIGIN: z.string().url().default('http://localhost:5173').refine(v => { const u = new URL(v); return ['http:', 'https:'].includes(u.protocol) && u.pathname === '/' && !u.search && !u.hash && !u.username && !u.password; }, 'Origin yalnızca http/https scheme, host ve port içermeli.').transform(v => new URL(v).origin),
