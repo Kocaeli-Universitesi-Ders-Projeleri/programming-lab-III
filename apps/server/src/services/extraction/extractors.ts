@@ -118,6 +118,7 @@ export class PdfExtractor extends DocumentExtractor {
           try {
             const image = await render();
             const recognized = await vision.recognize(image, pageNo);
+            if (vision instanceof OcrSpaceOcr) errors.push(...vision.warnings.splice(0));
             if (recognized.length) {
               await addRasterPage(image, recognized);
               usedVision = true;
@@ -178,6 +179,7 @@ export class ImageOcrExtractor extends DocumentExtractor {
       if (vision.configured) {
         try {
           const segments = await vision.recognize(bytes, 1);
+          if (vision instanceof OcrSpaceOcr) errors.push(...vision.warnings.splice(0));
           if (segments.length) return await resultFor(segments, true);
         } catch (error) {
           errors.push(`${vision.failureMessage(error)} Yerel OCR denendi.`);

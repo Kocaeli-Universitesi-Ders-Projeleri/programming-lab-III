@@ -14,9 +14,11 @@ const responseSchema = z.object({
 });
 
 class OcrSpaceError extends Error {}
+class OcrSpaceRateLimitError extends OcrSpaceError {}
 
 export class OcrSpaceOcr {
   readonly engine = 'OCR_SPACE' as const;
+  readonly warnings: string[] = [];
   private readonly deadline = Date.now() + 65000;
 
   get configured() { return Boolean(env.OCR_SPACE_API_KEY); }
@@ -49,12 +51,22 @@ export class OcrSpaceOcr {
     const regions = vertical
       ? [{ left: 0, top: 0, width, height: firstEnd }, { left: 0, top: secondStart, width, height: height - secondStart }]
       : [{ left: 0, top: 0, width: firstEnd, height }, { left: secondStart, top: 0, width: width - secondStart, height }];
-    const crops = await Promise.allSettled(regions.map(async region => {
-      const crop = await sharp(image).extract(region).jpeg({ quality: 78 }).toBuffer();
-      return this.requestImage(crop.length <= 950000 ? crop : await sharp(crop).jpeg({ quality: 45 }).toBuffer(), page);
-    }));
-    const recovered = crops.flatMap(result => result.status === 'fulfilled' ? result.value : []);
-    if (!recovered.length && crops[0]?.status === 'rejected') throw crops[0].reason;
+    const recovered: ExtractionSegment[] = [];
+    let cropError: unknown;
+    // The free Engine 3 plan allows a single in-flight request per API key.
+    for (const region of regions) {
+      try {
+        const crop = await sharp(image).extract(region).jpeg({ quality: 78 }).toBuffer();
+        recovered.push(...await this.requestImage(crop.length <= 950000 ? crop : await sharp(crop).jpeg({ quality: 45 }).toBuffer(), page));
+      } catch (error) {
+        cropError = error;
+        if (error instanceof OcrSpaceRateLimitError || Date.now() >= this.deadline) break;
+      }
+    }
+    if (cropError) {
+      if (!mapFields(recovered).some(field => field.normalizedValue !== null)) throw cropError;
+      this.warnings.push(`${this.failureMessage(cropError)} Belgenin okunabilen bölümleri korundu.`);
+    }
     return mapFields(recovered).some(field => field.normalizedValue !== null) ? recovered : [...fullPage, ...recovered];
   }
 
@@ -74,7 +86,7 @@ export class OcrSpaceOcr {
       redirect: 'error', signal: AbortSignal.timeout(Math.min(35000, remaining)),
     });
     if (response.status === 401 || response.status === 403) throw new OcrSpaceError('OCR.space API anahtarı veya erişim yetkisi geçersiz.');
-    if (response.status === 429) throw new OcrSpaceError('OCR.space ücretsiz istek kotası aşıldı.');
+    if (response.status === 429) throw new OcrSpaceRateLimitError('OCR.space ücretsiz istek sınırına ulaşıldı (HTTP 429).');
     if (!response.ok) throw new OcrSpaceError(`OCR.space isteği başarısız oldu (HTTP ${response.status}).`);
     const payload = await response.text();
     if (payload.length > 2000000) throw new OcrSpaceError('OCR.space yanıt boyutu sınırı aşıldı.');

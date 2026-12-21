@@ -29,8 +29,9 @@ export class LocalOcr{
  #worker?:Worker;
  #modelDir?:string;
  #closed=false;
- readonly #deadline=Date.now()+75000;
+ #deadline?:number;
  async recognize(bytes:Buffer,page=1):Promise<ExtractionSegment[]>{
+  this.#deadline??=Date.now()+60000;
   const remaining=this.#deadline-Date.now();
   if(remaining<=0)throw new Error('OCR_TIMEOUT');
   let timer:ReturnType<typeof setTimeout>|undefined;

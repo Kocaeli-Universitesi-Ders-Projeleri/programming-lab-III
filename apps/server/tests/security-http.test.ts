@@ -59,4 +59,22 @@ describe('NAT ve iş sınırları', () => {
     const first = request(server).post('/heavy').then(r => r); await started;
     expect((await request(server).post('/heavy')).status).toBe(429); finish(); expect((await first).status).toBe(200); expect((await request(server).post('/heavy')).status).toBe(200);
   });
+  it('tekil OCR yuvası farklı kullanıcıları sıraya sokarken diğer dosya işlerine izin verir', async () => {
+    let finish!: () => void, signal!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const started = new Promise<void>(resolve => { signal = resolve; });
+    const server = express();
+    server.use((req, _res, next) => { req.authUser = { id: String(req.get('X-Test-User')), name: '', email: '', username: '', role: 'ROLE_STUDENT' }; next(); });
+    const admission = heavyWorkAdmission(2, req => req.route?.path === '/ocr');
+    server.post('/ocr', admission, withHeavyWork(async (_req, res) => { signal(); await pending; res.sendStatus(200); }));
+    server.post('/import', admission, withHeavyWork(async (_req, res) => { res.sendStatus(200); }));
+    const first = request(server).post('/ocr').set('X-Test-User', 'a').then(result => result);
+    await started;
+    try {
+      expect((await request(server).post('/ocr').set('X-Test-User', 'b')).status).toBe(429);
+      expect((await request(server).post('/import').set('X-Test-User', 'b')).status).toBe(200);
+    } finally { finish(); }
+    expect((await first).status).toBe(200);
+    expect((await request(server).post('/ocr').set('X-Test-User', 'b')).status).toBe(200);
+  });
 });
