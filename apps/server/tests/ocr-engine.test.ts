@@ -9,6 +9,7 @@ import {PDFDocument,StandardFonts} from 'pdf-lib';
 import {inspectExtraction} from '../src/services/inspection.js';
 import {ImageOcrExtractor} from '../src/services/extraction/extractors.js';
 import { CloudVisionOcr } from '../src/services/extraction/cloudVisionOcr.js';
+import { LocalOcr } from '../src/services/extraction/localOcr.js';
 import {inspectSignatureArea} from '../src/services/extraction/signatureArea.js';
 import {env} from '../src/config/env.js';
 import type {ExtractionSegment} from '@kou/shared';
@@ -81,9 +82,16 @@ it('reports an invalid Vision API key and falls back to local OCR', async () => 
   }, { status: 400 }));
   try {
     const report = await new ImageOcrExtractor().extract(await printed());
-    expect(report.extractionErrors).toContain('Google Cloud Vision API anahtarı geçersiz. Yerel OCR kullanıldı.');
+    expect(report.extractionErrors).toContain('Google Cloud Vision API anahtarı geçersiz. Yerel OCR denendi.');
     expect(report.extractionErrors.join(' ')).not.toContain('Synthetic private error details');
     expect(report.handwritingEngine).toBeUndefined();
+    fetchVision.mockResolvedValueOnce(Response.json({ error: { details: [{ reason: 'API_KEY_INVALID' }] } }, { status: 400 }));
+    const localOcr = vi.spyOn(LocalOcr.prototype, 'recognize').mockRejectedValueOnce(new Error('OCR_TIMEOUT'));
+    try {
+      const failedReport = await new ImageOcrExtractor().extract(await printed());
+      expect(failedReport.extractionErrors).toContain('Google Cloud Vision API anahtarı geçersiz. Yerel OCR denendi.');
+      expect(failedReport.extractionErrors).toContain('Yerel OCR süre sınırını aştı. Manuel inceleme gerekli.');
+    } finally { localOcr.mockRestore(); }
   } finally {
     fetchVision.mockRestore();
     env.GOOGLE_VISION_OCR_API_KEY = previous;
@@ -133,6 +141,7 @@ it('authenticates with a service account and reuses its OAuth token across pages
     await expect(vision.recognize(image, 2)).resolves.toEqual([]);
     expect(fetchMock.mock.calls.filter(([url]) => url === tokenUrl)).toHaveLength(1);
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).not.toBe(fetchMock.mock.calls[1]?.[1]?.signal);
 
     env.GOOGLE_APPLICATION_CREDENTIALS = join(directory, 'missing.json');
     env.GOOGLE_VISION_CREDENTIALS_JSON = credentialsJson;
@@ -145,6 +154,14 @@ it('authenticates with a service account and reuses its OAuth token across pages
     const fallbackHeaders = new Headers(fetchMock.mock.calls.at(-1)?.[1]?.headers);
     expect(fallbackHeaders.get('x-goog-api-key')).toBe('synthetic-key');
     expect(fallbackHeaders.has('Authorization')).toBe(false);
+
+    env.GOOGLE_VISION_CREDENTIALS_JSON = credentialsJson;
+    fetchMock.mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'));
+    await expect(new CloudVisionOcr().recognize(image, 1)).rejects.toThrow('erişim belirteci alınırken');
+
+    env.GOOGLE_VISION_CREDENTIALS_JSON = '';
+    fetchMock.mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'));
+    await expect(new CloudVisionOcr().recognize(image, 1)).rejects.toThrow('görsel analizi zaman aşımına');
   } finally {
     fetchMock.mockRestore();
     env.GOOGLE_APPLICATION_CREDENTIALS = previousCredentials;

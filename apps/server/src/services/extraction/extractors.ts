@@ -175,11 +175,18 @@ export class ImageOcrExtractor extends DocumentExtractor {
           const segments = await vision.recognize(bytes, 1);
           if (segments.length) return await resultFor(segments, true);
         } catch (error) {
-          errors.push(`${visionFailureMessage(error)} Yerel OCR kullanıldı.`);
+          errors.push(`${visionFailureMessage(error)} Yerel OCR denendi.`);
         }
       }
       errors.push('Yerel OCR ile okunan el yazısını belge üzerinden kontrol edin.');
-      return await resultFor(await ocr.recognize(bytes));
+      try {
+        return await resultFor(await ocr.recognize(bytes));
+      } catch (error) {
+        errors.push(error instanceof Error && error.message === 'OCR_TIMEOUT'
+          ? 'Yerel OCR süre sınırını aştı. Manuel inceleme gerekli.'
+          : 'Yerel OCR tamamlanamadı. Manuel inceleme gerekli.');
+        return await resultFor([]);
+      }
     }
     finally{await ocr.close();}
   }

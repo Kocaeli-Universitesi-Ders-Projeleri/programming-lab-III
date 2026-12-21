@@ -59,8 +59,15 @@ async function visionRequestError(response: Response): Promise<VisionOcrError> {
 
 export class CloudVisionOcr {
   private accessToken?: { value: string; expiresAt: number };
+  private readonly deadline = Date.now() + 45000;
 
   get configured() { return Boolean(env.GOOGLE_VISION_CREDENTIALS_JSON || env.GOOGLE_APPLICATION_CREDENTIALS || env.GOOGLE_VISION_OCR_API_KEY); }
+
+  private stageSignal(timeout: number): AbortSignal {
+    const remaining = this.deadline - Date.now();
+    if (remaining <= 0) throw new VisionOcrError('Google Cloud Vision toplam analiz süre sınırını aştı.');
+    return AbortSignal.timeout(Math.min(timeout, remaining));
+  }
 
   private async getAccessToken(signal: AbortSignal): Promise<string | undefined> {
     if (this.accessToken && this.accessToken.expiresAt > Date.now() + 60000) return this.accessToken.value;
@@ -70,6 +77,7 @@ export class CloudVisionOcr {
       try {
         credentialsJson = await readFile(env.GOOGLE_APPLICATION_CREDENTIALS, { encoding: 'utf8', signal });
       } catch (error) {
+        if (signal.aborted) throw error;
         if (env.GOOGLE_VISION_OCR_API_KEY && (error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
         throw new VisionOcrError('Google Cloud Vision servis hesabı dosyası okunamadı.');
       }
@@ -103,24 +111,38 @@ export class CloudVisionOcr {
     const image = await sharp(bytes, { limitInputPixels: 16000000, failOn: 'warning' })
       .rotate().flatten({ background: '#fff' }).resize({ width: 2400, height: 3200, fit: 'inside', withoutEnlargement: true })
       .jpeg({ quality: 88 }).toBuffer();
-    const signal = AbortSignal.timeout(10000);
     const headers = new Headers({ 'Content-Type': 'application/json' });
-    const token = env.GOOGLE_VISION_CREDENTIALS_JSON || env.GOOGLE_APPLICATION_CREDENTIALS
-      ? await this.getAccessToken(signal) : undefined;
+    let token: string | undefined;
+    if (env.GOOGLE_VISION_CREDENTIALS_JSON || env.GOOGLE_APPLICATION_CREDENTIALS) {
+      const signal = this.stageSignal(15000);
+      try {
+        token = await this.getAccessToken(signal);
+      } catch (error) {
+        if (signal.aborted || (error instanceof Error && error.name === 'TimeoutError')) throw new VisionOcrError('Google servis hesabı erişim belirteci alınırken bağlantı zaman aşımına uğradı.');
+        throw error;
+      }
+    }
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     } else {
       headers.set('x-goog-api-key', env.GOOGLE_VISION_OCR_API_KEY);
     }
-    const response = await fetch('https://vision.googleapis.com/v1/images:annotate', {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ requests: [{ image: { content: image.toString('base64') }, features: [{ type: 'DOCUMENT_TEXT_DETECTION' }] }] }),
-      redirect: 'error',
-      signal,
-    });
-    if (!response.ok) throw await visionRequestError(response);
-    const payload = await response.text();
+    const signal = this.stageSignal(30000);
+    let payload: string;
+    try {
+      const response = await fetch('https://vision.googleapis.com/v1/images:annotate', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ requests: [{ image: { content: image.toString('base64') }, features: [{ type: 'DOCUMENT_TEXT_DETECTION' }] }] }),
+        redirect: 'error',
+        signal,
+      });
+      if (!response.ok) throw await visionRequestError(response);
+      payload = await response.text();
+    } catch (error) {
+      if (signal.aborted || (error instanceof Error && error.name === 'TimeoutError')) throw new VisionOcrError('Google Cloud Vision görsel analizi zaman aşımına uğradı.');
+      throw error;
+    }
     if (payload.length > 4000000) throw new Error('VISION_RESPONSE_LIMIT');
     const { responses: [annotation] } = responseSchema.parse(JSON.parse(payload));
     if (annotation.error) throw new Error('VISION_ANNOTATION_FAILED');

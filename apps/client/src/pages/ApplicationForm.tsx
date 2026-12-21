@@ -55,7 +55,7 @@ function ApplicationForm({ initial, id, admin = false }: { initial: { student: {
   async function readDocument() {
     if (!file || reading) return;
     setReading(true); setMessage(''); setExtraction(undefined);
-    try { const body = new FormData(); body.append('file', file); const response=await api.post<DocumentExtractionResponse>('/applications/extract', body, { timeout: 90000 }); if(currentFile.current===file)setExtraction(response.data); }
+    try { const body = new FormData(); body.append('file', file); const response=await api.post<DocumentExtractionResponse>('/applications/extract', body, { timeout: 130000 }); if(currentFile.current===file)setExtraction(response.data); }
     catch (error) { if(currentFile.current===file)setMessage((error as { response?: { data?: { message?: string } } }).response?.data?.message ?? 'Belge okunamadı. Manuel alanları doldurabilirsiniz.'); }
     finally { setReading(false); }
   }
@@ -79,7 +79,7 @@ function ApplicationForm({ initial, id, admin = false }: { initial: { student: {
     const body = new FormData(); body.append('data', JSON.stringify(data)); if (file) body.append('file', file);
     if (admin) { body.append('reason', reason); body.append('version', String(initial.previous?.version ?? 0)); }
     try {
-      const response = admin ? await api.patch(`/admin/applications/${id}`, body, { timeout: 120000 }) : await api.post(id ? `/applications/${id}/documents` : '/applications', body, { timeout: 120000 });
+      const response = admin ? await api.patch(`/admin/applications/${id}`, body, { timeout: 150000 }) : await api.post(id ? `/applications/${id}/documents` : '/applications', body, { timeout: 150000 });
       await Promise.all([cache.invalidateQueries({ queryKey: ['applications'] }), cache.invalidateQueries({ queryKey: ['dashboard'] }), cache.invalidateQueries({ queryKey: ['application', id] }), cache.invalidateQueries({ queryKey: ['report', id] })]);
       await Promise.all(['comparison', 'extraction', 'application-audit'].map(key => cache.invalidateQueries({ queryKey: [key, id] })));
       toast.success('Başvuru kaydedildi.'); navigate((admin ? '/admin' : '/student') + '/applications/' + response.data.id);
