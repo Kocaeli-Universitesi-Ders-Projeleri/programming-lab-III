@@ -6,6 +6,10 @@ function doPost(e) {
   var body=JSON.parse(e.postData.contents),props=PropertiesService.getScriptProperties();
   requestId=body.requestId;
   if(!props.getProperty('BRIDGE_TOKEN')||props.getProperty('BRIDGE_TOKEN')!==body.token)throw new Error('AUTH_FAILED');
+  if(body.operation==='response-access'){
+   stage='FORM_RESPONSE_READ_FAILED';
+   return output(responseAccess_(props));
+  }
   if(body.operation==='document-capabilities'){
    if(!props.getProperty('DRIVE_FOLDER_ID')||!props.getProperty('DOCUMENT_LINK_ITEM_ID')||!props.getProperty('FORM_ID')||!props.getProperty('REQUEST_ID_ITEM_ID')||!props.getProperty('FIELD_MAP_JSON'))throw new Error('DOCUMENT_CONFIG_MISSING');
    stage='FORM_ACCESS_FAILED';
@@ -25,24 +29,26 @@ function doPost(e) {
   if(prior)return output(bridgeReceipt_(props,requestId,prior,body.document));
   stage='FORM_ACCESS_FAILED';
   var form=FormApp.openById(props.getProperty('FORM_ID'));
-  var idItem=form.getItemById(Number(props.getProperty('REQUEST_ID_ITEM_ID'))).asTextItem();
-  var documentLinkItem=null;
+  var idQuestion=form.getItemById(Number(props.getProperty('REQUEST_ID_ITEM_ID')));
+  var idItem=idQuestion.asTextItem();
+  var documentLinkItem=null,linkQuestion=null;
   if(body.document){
    if(!props.getProperty('DRIVE_FOLDER_ID')||!props.getProperty('DOCUMENT_LINK_ITEM_ID'))throw new Error('DOCUMENT_CONFIG_MISSING');
-   var linkItem=form.getItemById(Number(props.getProperty('DOCUMENT_LINK_ITEM_ID')));
-   if(!linkItem||linkItem.getId()===idItem.getId()||[FormApp.ItemType.TEXT,FormApp.ItemType.PARAGRAPH_TEXT].indexOf(linkItem.getType())===-1)throw new Error('DOCUMENT_CONFIG_MISSING');
-   documentLinkItem=answerableItem_(linkItem);
+   linkQuestion=form.getItemById(Number(props.getProperty('DOCUMENT_LINK_ITEM_ID')));
+   if(!linkQuestion||linkQuestion.getId()===idItem.getId()||[FormApp.ItemType.TEXT,FormApp.ItemType.PARAGRAPH_TEXT].indexOf(linkQuestion.getType())===-1)throw new Error('DOCUMENT_CONFIG_MISSING');
+   documentLinkItem=answerableItem_(linkQuestion);
   }
   stage='FORM_RESPONSE_READ_FAILED';
   var responses=form.getResponses();
   // Recover a committed Google response even if the receipt property write was interrupted.
   for(var i=0;i<responses.length;i++){
-   var answer=responses[i].getResponseForItem(idItem);
+   // getResponseForItem expects the original FormApp.Item, whereas createResponse uses TextItem.
+   var answer=responses[i].getResponseForItem(idQuestion);
    if(answer&&answer.getResponse()===requestId){
     prior=responses[i].getId();
     var recovered=bridgeReceipt_(props,requestId,prior,body.document);
     if(documentLinkItem){
-     var documentAnswer=responses[i].getResponseForItem(documentLinkItem);
+     var documentAnswer=responses[i].getResponseForItem(linkQuestion);
      if(!documentAnswer||documentAnswer.getResponse()!==driveLink_(recovered.document.id))throw new Error('DOCUMENT_RECEIPT_MISSING');
     }
     props.setProperty(key,prior);
@@ -105,6 +111,25 @@ function doPost(e) {
   if(/authorization|permission|access denied|yetkilendirme|izin/i.test(String(error.message)))code='GOOGLE_PERMISSION_REQUIRED';
   return output({success:false,requestId:requestId,code:code});
  }finally{if(locked)lock.releaseLock();}
+}
+
+// Run from the editor to verify existing-response access without submitting or exposing answers.
+function checkBridgeResponseAccess() {
+ console.log(JSON.stringify(responseAccess_(PropertiesService.getScriptProperties())));
+}
+
+function responseAccess_(props) {
+ var form=FormApp.openById(props.getProperty('FORM_ID'));
+ var question=form.getItemById(Number(props.getProperty('REQUEST_ID_ITEM_ID')));
+ question.asTextItem();
+ var responses=form.getResponses();
+ var linkId=props.getProperty('DOCUMENT_LINK_ITEM_ID');
+ var linkQuestion=linkId?form.getItemById(Number(linkId)):null;
+ for(var i=0;i<responses.length;i++){
+  responses[i].getResponseForItem(question);
+  if(linkQuestion)responses[i].getResponseForItem(linkQuestion);
+ }
+ return {responseAccess:true,responseCount:responses.length};
 }
 
 function driveLink_(id) {

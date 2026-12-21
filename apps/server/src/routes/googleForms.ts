@@ -23,7 +23,7 @@ async function accessible(req:import('express').Request){
 }
 googleFormRoutes.get('/applications/:id/google-form',async(req,res)=>{
  const record=await accessible(req);
- const submission=await GoogleFormSubmission.findOne({application:record._id}).select('status attempts lastError lastAttemptAt submittedAt receipt sourceVersion formUrl driveFileUrl').lean();
+ const submission=await GoogleFormSubmission.findOne({application:record._id}).select('status attempts lastError lastAttemptAt nextAttemptAt submittedAt receipt sourceVersion formUrl driveFileUrl').lean();
  const testDeliveryAllowed=record.testApproval===true&&record.status==='COMPLETED'&&req.authUser!.role==='ROLE_ADMIN'&&canDeliverTestGoogleForm(env.ALLOW_TEST_APPROVALS);
  res.setHeader('Cache-Control','no-store');res.json({url:record.googleFormUrl??null,configured:bridgeConfigured(),submission,...(record.testApproval ? {testApproval:true,testDeliveryAllowed} : {})});
 });

@@ -74,6 +74,8 @@ Form'un teknik kimlik yanıtlarının silinmesi/değiştirilmesi veya Script Pro
 
 Geçici ağ, 429/5xx veya doğrulanamayan makbuz hataları artan beklemeyle yeniden denenir. Deneme sayısı 5'e ulaştığında sonraki geçici hata FAILED olur. Servis yoksa BLOCKED olur; yapılandırma eklenip süreç yeniden başlatılınca bu işler tekrar alınır. Eksik URL, kaynak sürümü değişimi veya kesin servis hatası otomatik başarıya çevrilmez.
 
+`FORM_RESPONSE_READ_FAILED` hatasında güncel `Code.gs` dosyasını Apps Script editörüne aktarın ve `checkBridgeResponseAccess` fonksiyonunu çalıştırın. Fonksiyon Form'un mevcut yanıtlarına erişimi denetler ve yalnız yanıt sayısını gösterir. Ardından mevcut web uygulaması dağıtımını yeni sürümle güncelleyin; aynı `/exec` adresini ve Script Properties değerlerini koruyun. Yayımlanan sürümde `response-access` işlemi (gizli köprü token'ı ile) aynı salt okunur kontrolü yapar. Bekleyen işler tekrar denenir. Başarısız işler komisyon ekranından yeniden kuyruğa alınabilir.
+
 Admin başvuru detayında FAILED/BLOCKED işler için en az 10 karakter gerekçeyle tekrar isteyebilir; gerekli ise işin hedef URL'sini düzeltebilir. Bu işlem aynı requestId'yi korur ve yalnız kuyruğa alındığını bildirir. SUCCESS, PENDING ve SENDING tekrar başlatılamaz. Kaynak sürümü değişmiş iş ve işi bulunmayan eski tamamlanmış başvuru otomatik gönderilmez; komisyonun ayrı incelemesi gerekir. Eski kayıtlar için backfill yoktur.
 
 ## API

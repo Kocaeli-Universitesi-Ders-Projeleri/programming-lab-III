@@ -28,6 +28,12 @@ it('missing service and pending delivery never appear as sent',async()=>{
  show({status:'PENDING',attempts:0});await screen.findByText('Gönderim bekliyor');
  expect(screen.queryByText('Gönderildi ve makbuz doğrulandı')).toBeNull();expect(screen.getByText(/Kurum gönderim servisi yapılandırılmadı/)).toBeTruthy();
 });
+it('shows the next scheduled attempt for a waiting delivery',async()=>{
+ const nextAttemptAt=new Date(Date.now()+60000).toISOString();
+ show({status:'PENDING',attempts:1,nextAttemptAt});
+ await screen.findByText('Gönderim bekliyor');
+ expect(screen.getByText('Sonraki deneme: '+new Date(nextAttemptAt).toLocaleString('tr-TR'))).toBeTruthy();
+});
 it('completed historical application has no invented success or student edit form',async()=>{
  show();await screen.findByText(/geçmiş başvurular otomatik gönderilmez/);
  expect(screen.queryByRole('textbox')).toBeNull();expect(screen.queryByText('Gönderildi ve makbuz doğrulandı')).toBeNull();
